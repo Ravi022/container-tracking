@@ -325,3 +325,19 @@ details{border-radius:12px}
 @media (max-width:1000px){.glbwrap{grid-template-columns:1fr}.glbside{max-height:260px;min-height:0}.glbinfo{width:calc(100% - 28px)}}
 .glbmsg[hidden],.glbinfo[hidden]{display:none}
 .glbship .tag{display:none}.glbstage.zoomed .glbship .tag,.glbship.on .tag,.glbship:hover .tag{display:inline-block}.glbship:hover{z-index:5}
+
+/* ===================== flat map ===================== */
+.shipmk{overflow:visible}
+.shipmk svg.ship{width:30px;height:30px;filter:drop-shadow(0 2px 4px rgba(10,20,50,.55));transition:opacity .2s}
+.shipmk svg.ship.est{filter:drop-shadow(0 2px 4px rgba(10,20,50,.55)) drop-shadow(0 0 0 #fff)}
+.shipmk svg.ship.est path{stroke-dasharray:3 2}
+.shiplbl{position:absolute;left:26px;top:4px;background:rgba(255,255,255,.94);border:2px solid;border-radius:8px;padding:1px 7px;font:700 11.5px/1.5 var(--body);color:#0e1530;white-space:nowrap;box-shadow:0 2px 8px rgba(10,20,50,.25)}
+.shiplbl em{font-style:normal;color:#64708a;font-weight:600}
+.shipmk.dim{opacity:.3}.shipmk:hover{z-index:9999!important}
+.leaflet-tooltip.portlbl{display:none;background:rgba(255,255,255,.9);border:0;border-radius:6px;box-shadow:0 1px 4px rgba(10,20,50,.25);font:600 11px var(--body);color:#0e1530;padding:1px 6px}
+.leaflet-tooltip.portlbl::before{display:none}
+.leaflet-container.z4 .leaflet-tooltip.portlbl{display:block}
+.mapnote i{width:12px;height:12px;border-radius:50%;border:0;display:inline-block;vertical-align:middle;margin-right:6px}
+.mapnote i.dash{width:20px;height:0;border-radius:0;border-top:3px dashed #7d8aa0}
+.mapchips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.mapchips .chip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}

@@ -88,6 +88,7 @@ function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
   if(MAPS[key]){if(keep)prev={c:MAPS[key].getCenter(),z:MAPS[key].getZoom()};MAPS[key].remove();delete MAPS[key]}
   const m=L.map(el,{worldCopyJump:true,minZoom:2}).setView([20,60],3);MAPS[key]=m;
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:10,attribution:'&copy; OpenStreetMap contributors'}).addTo(m);
+  if(bookings.length>1){const ships=drawFleet(m,bookings,{onOpen,fit,prev});setTimeout(()=>m.invalidateSize(),50);m.ships=ships;return m}
   const all=[],ships={};
   bookings.forEach(b=>{
     if(!b)return;
@@ -122,7 +123,7 @@ function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
   m.ships=ships;
   return m;
 }
-const mapLegend=(est)=>`<span><i style="background:#0e8f6a"></i>Real track (stored AIS positions)</span><span><i></i>Sailed so far (estimated)</span><span><i class="dash"></i>Planned route (follows sea lanes)</span><span><b class="dot"></b>Port reached</span><span><b class="dot" style="background:#fff"></b>Port expected</span>`+(est?'<span class="badge">A red ship is an estimate. A green ship is a real AIS position; a grey ship was last heard some time ago.</span>':'<span class="badge ok">Green ship = real AIS position</span>');
+const mapLegend=(est)=>`<span><i style="background:#0ea5e9"></i>At sea</span><span><i style="background:#f59e0b"></i>At transshipment port</span><span><i style="background:#10b981"></i>At destination</span><span><i style="background:#94a3b8"></i>Not started</span><span><i class="dash"></i>Planned route</span><span><i style="border-top:3px solid #0ea5e9"></i>Sailed so far</span><span><b class="dot" style="background:#fff"></b>Destination port</span>`+(est?'<span class="badge">A dashed ring around a ship means its position is estimated, not a real AIS fix.</span>':'<span class="badge ok">All positions are real AIS fixes</span>');
 
 /* ---------- router ---------- */
 const PAGES=[];           // [regex, handler, navKey]
@@ -204,3 +205,63 @@ function etaPanel(ep){
 
 /* wording shown to people; the stored status stays 'At POL' */
 const ST_LABEL={'At POL':'At loading port'};const stLabel=s=>ST_LABEL[s]||s;
+
+
+/* ---------- fleet map: many shipments, one clear picture ---------- */
+const STC={'Mid Sea':'#0ea5e9','Transshipment':'#f59e0b','At POD':'#10b981','Not started':'#94a3b8','Delivered':'#8b5cf6','By Rail':'#0ea5e9'};
+const stColor=b=>STC[b.status]||'#0ea5e9';
+const isDone=b=>b.status==='At POD'||b.status==='Delivered';
+function fleetIcon(h,col,label,est,n){
+  const nm=esc((label||'').length>20?label.slice(0,19)+'.':label||'');
+  return L.divIcon({className:'shipmk',iconSize:[30,30],iconAnchor:[15,15],html:`<svg class="ship${est?' est':''}" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg)"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${col}" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="shiplbl" style="border-color:${col}">${nm}${n>1?' <em>x'+n+'</em>':''}</span>`});
+}
+function drawFleet(m,bookings,{onOpen,fit,prev}){
+  const all=[],ships={};let sel=null;
+  const lay={routes:L.layerGroup().addTo(m),ports:L.layerGroup().addTo(m),ships:L.layerGroup().addTo(m)};
+  const items=bookings.filter(Boolean);
+  const draw=()=>{
+    lay.routes.clearLayers();
+    items.forEach(b=>{
+      const mine=sel===b.id,dim=sel!=null&&!mine,c=stColor(b);
+      if(!mine&&isDone(b))return;                                   // arrived: no route line unless you pick it
+      if(b.route&&b.route.length>1)L.polyline(b.route,{color:c,weight:mine?4:2,dashArray:'6 8',opacity:dim?.12:mine?.95:.5}).addTo(lay.routes);
+      const real=b.trail&&b.trail.length>1,done=real?b.trail.map(t=>[t[0],t[1]]):b.route_done;
+      if(done&&done.length>1)L.polyline(done,{color:c,weight:mine?5:3,opacity:dim?.15:.9}).addTo(lay.routes);
+    });
+    $$('.shipmk',m.getContainer()).forEach(e=>e.classList.toggle('dim',sel!=null&&e.dataset.ids&&!e.dataset.ids.split(',').includes(String(sel))));
+  };
+  // ports: one marker per place
+  const ports=new Map();
+  items.forEach(b=>(b.stops||[]).forEach((st,i,a)=>{
+    const r=ports.get(st.name)||{name:st.name,lat:st.lat,lon:st.lon,dest:false,reached:false,n:0};
+    if(i===a.length-1)r.dest=true;if(!st.planned)r.reached=true;r.n++;ports.set(st.name,r);all.push([st.lat,st.lon]);
+  }));
+  ports.forEach(r=>{
+    L.circleMarker([r.lat,r.lon],{radius:r.dest?7:4,color:r.dest?'#0e1530':'#64708a',weight:r.dest?2.5:1.5,fillColor:r.dest?'#fff':'#cbd5e1',fillOpacity:1}).addTo(lay.ports)
+      .bindTooltip(r.name,{permanent:true,direction:'top',offset:[0,-6],className:'portlbl'}).bindPopup(`<b>${esc(r.name)}</b><br>${r.dest?'Destination port':'Port on a route'}<br>${r.n} shipment${r.n===1?'':'s'} use it`);
+  });
+  // ships: shipments on the same vessel at the same place become one marker
+  const groups=new Map();
+  items.forEach(b=>{
+    const p=b.position,vl=b.vessel_live,pos=p||vl;if(!pos)return;
+    const k=(b.vessel||b.booking_no)+'|'+pos.lat.toFixed(1)+'|'+pos.lon.toFixed(1);
+    const g=groups.get(k)||{pos,real:p?p.source==='ais':true,old:!p,list:[]};g.list.push(b);groups.set(k,g);
+  });
+  const tail=b=>`<br>ETA at destination (line) ${fd(b.eta)}`+(onOpen?`<br><a href="#/shipments/${b.id}">Open shipment</a>`:'');
+  groups.forEach(g=>{
+    const b=g.list[0],pos=g.pos,col=g.old?'#94a3b8':stColor(b);all.push([pos.lat,pos.lon]);
+    const body=g.list.map(x=>`<b>${esc(x.vessel||'Vessel')} ${esc(x.voyage||'')}</b> <span class="pill ${statusClass(x.status)}">${esc(stLabel(x.status))}</span><br>Shipment <span class="mono">${esc(x.booking_no)}</span> &middot; ${(x.containers||[]).length} containers<br>${esc(x.pol||'')} &rarr; ${esc(x.pod||'')}<br>`+
+      (x.position?(g.real?shipFacts(x.position):(x.position.leg?esc(x.position.leg)+'<br>':'')+'<b style="color:#bd7300">Estimated position</b> (from sailing time and route)'+(x.position.progress!=null?'<br>'+Math.round(x.position.progress*100)+'% of this leg &middot; about '+num(x.position.nm_left)+' nm to go':''))
+        :'<b style="color:#bd7300">Last heard '+ageTxt(x.vessel_live.age_h)+' ago</b><br>'+shipFacts(x.vessel_live))+tail(x)).join('<hr style="border:0;border-top:1px solid #e4e8f2;margin:8px 0">');
+    const mk=L.marker([pos.lat,pos.lon],{icon:fleetIcon(pos.heading!=null?pos.heading:pos.course,col,b.vessel||b.booking_no,!g.real,g.list.length),zIndexOffset:1000}).addTo(lay.ships).bindPopup(body,{maxWidth:300});
+    mk.on('add',()=>{if(mk._icon)mk._icon.dataset.ids=g.list.map(x=>x.id).join(',')});
+    mk.on('click',()=>{sel=b.id;draw()});
+    g.list.forEach(x=>ships[x.id]=mk);
+  });
+  m.on('popupclose',()=>{sel=null;draw()});
+  const zl=()=>m.getContainer().classList.toggle('z4',m.getZoom()>=4);m.on('zoomend',zl);zl();
+  if(prev)m.setView(prev.c,prev.z);else if(all.length&&fit)m.fitBounds(all,{padding:[40,40],maxZoom:6});
+  draw();
+  m.select=id=>{sel=id;draw()};
+  return ships;
+}

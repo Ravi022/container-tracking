@@ -37,12 +37,22 @@ page(/^#\/map$/,'map',async quiet=>{
   const mp=await api('/api/map');
   const est=mp.bookings.some(b=>b.position&&b.position.source==='estimated');
   setView(`<div class="bar" style="justify-content:space-between"><h2 class="pg" style="margin:0">Map</h2><a class="btn pri" href="#/globe">View in 3D globe</a></div><p class="pgsub">${mp.bookings.length} open shipments. ${mp.live_vessel_positions?'Real AIS positions where available; the rest are estimated.':'Ship positions are estimated from sailing times and the sea route.'}</p>
+    <div class="mapchips" id="mchips"></div>
     <div class="grid2" style="grid-template-columns:300px 1fr;align-items:start"><div class="card maplist" id="mlist">${mp.bookings.map(b=>`<div data-b="${b.id}"><span class="mono">${esc(b.booking_no)}</span> <span class="pill ${statusClass(b.status)}">${esc(b.status||'')}</span><span class="sub">${esc(b.pol||'')} &rarr; ${esc(b.pod||'')}</span><span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')} &middot; ETA ${fd(b.eta)}</span>
       <span class="sub">${b.position?(b.position.source==='ais'?srcName(b.position.src)+', '+ageTxt(b.position.age_h)+' old':'Estimated position')+(b.position.nm_left?', '+num(b.position.nm_left)+' nm to go':''):b.vessel_live?'Last heard '+ageTxt(b.vessel_live.age_h)+' ago':'Not at sea'}</span></div>`).join('')||'<div class="empty">No shipments yet</div>'}</div>
       <div class="card" style="margin:0"><div class="mapbox tall" id="bigmap"></div><div class="mapnote">${mapLegend(est)}</div></div></div>`);
-  const m=drawMap($('#bigmap'),mp.bookings,{keep:true,key:'big'});
+  let m=null,flt='all';
+  const stOf=b=>b.status||'Not started',kinds=[...new Set(mp.bookings.map(stOf))];
+  const paint=keep=>{
+    const list=mp.bookings.filter(b=>flt==='all'||stOf(b)===flt);
+    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0ea5e9'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('');
+    $$('#mchips [data-f]').forEach(c=>c.onclick=()=>{flt=c.dataset.f;paint(false)});
+    $$('#mlist [data-b]').forEach(r=>r.style.display=list.some(b=>b.id==r.dataset.b)?'':'none');
+    m=drawMap($('#bigmap'),list,{keep,key:'big'});
+  };
+  paint(true);
   $$('#mlist [data-b]').forEach(r=>r.onclick=()=>{const b=mp.bookings.find(x=>x.id==r.dataset.b);if(!m||!b)return;
-    if(b.position){m.flyTo([b.position.lat,b.position.lon],5);const s=m.ships[b.id];if(s)s.openPopup()}else if(b.route.length)m.fitBounds(b.route,{padding:[40,40]})});
+    if(b.position){m.flyTo([b.position.lat,b.position.lon],5);const s=m.ships&&m.ships[b.id];if(s)s.openPopup()}else if(b.route.length)m.fitBounds(b.route,{padding:[40,40]})});
 });
 
 /* ---------------- Alerts ---------------- */
