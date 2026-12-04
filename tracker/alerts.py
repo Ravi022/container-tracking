@@ -5,7 +5,7 @@ import os
 import re
 import smtplib
 import ssl
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from html import escape
 from typing import Dict, List
@@ -151,6 +151,27 @@ def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = F
             s.login(user, pw)
         s.send_message(msg, to_addrs=to + ([] if to_override else list(em.get("cc", []))))
     return "sent to " + ", ".join(to)
+
+
+def escalate(conn, cfg: Dict, now: datetime, root: str = ".") -> str:
+    """Critical alerts nobody acknowledged within `escalate_hours` go once to email.escalate_to (a second person)."""
+    to = (cfg.get("email") or {}).get("escalate_to") or []
+    if not to:
+        return "no escalation address set"
+    hours = float((cfg.get("thresholds") or {}).get("escalate_hours", 24))
+    cutoff = iso(now - timedelta(hours=hours))
+    rows = conn.execute(
+        "SELECT a.*, b.booking_no, b.pol, b.pod, b.country, b.liner, b.n_containers, b.eta_pod FROM alerts a JOIN bookings b ON b.id=a.booking_id"
+        " WHERE a.severity='crit' AND a.status IN ('new','sent') AND a.ack_at IS NULL AND a.escalated_at IS NULL AND a.created_at <= ?"
+        " ORDER BY a.created_at", (cutoff,)).fetchall()
+    if not rows:
+        return "nothing to escalate"
+    subject = "ESCALATION: %d critical alert%s not acknowledged for %d hours" % (len(rows), "" if len(rows) == 1 else "s", int(hours))
+    html = _html_alerts(rows, subject, "Nobody has acknowledged these in the dashboard. Please check with the team.")
+    result = send_email(cfg, subject, _text_alerts(rows), html, root=root, to_override=to)
+    conn.execute("UPDATE alerts SET escalated_at=? WHERE id IN (%s)" % ",".join("?" * len(rows)), [iso(now)] + [r["id"] for r in rows])
+    conn.commit()
+    return "%s: %s" % (subject, result)
 
 
 def send_new_alerts(conn, cfg: Dict, root: str = ".") -> str:

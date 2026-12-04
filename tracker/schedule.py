@@ -109,6 +109,7 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                     result["alerts"] = alerts.refresh_alerts(conn, now, alerts.settings(cfg))
                     if not dry_run:
                         result["alerts_sent"] = alerts.send_new_alerts(conn, cfg, root)
+                        result["escalation"] = alerts.escalate(conn, cfg, now, root)
                     log("alerts: %s sent: %s" % (result["alerts"], result.get("alerts_sent")))
                 except Exception as e:
                     result["alerts_error"] = str(e)

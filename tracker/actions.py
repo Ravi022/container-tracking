@@ -20,7 +20,8 @@ THRESHOLD_LIMITS = {"plant_dwell_days": (1, 60), "plant_to_sail_days": (1, 60), 
                     "arrival_radius_nm": (1, 50), "vessel_dark_hours": (6, 336), "eta_drift_warn_days": (1, 30),
                     "eta_drift_crit_days": (1, 60), "anchored_hours": (6, 240),
                     "deviation_warn_nm": (20, 2000), "deviation_crit_nm": (20, 5000), "slow_knots": (1, 15), "slow_hours": (3, 120), "zone_alerts": (0, 1),
-                    "pol_wait_warn": (1, 60), "pol_wait_crit": (1, 90), "pod_wait_warn": (1, 60), "pod_wait_crit": (1, 90)}
+                    "pol_wait_warn": (1, 60), "pol_wait_crit": (1, 90), "pod_wait_warn": (1, 60), "pod_wait_crit": (1, 90),
+                    "empty_return_warn": (1, 60), "empty_return_crit": (1, 90), "escalate_hours": (1, 720)}
 
 
 class ActionError(Exception):
@@ -153,10 +154,10 @@ def save_settings(cfg: Dict, data: Dict) -> None:
             raise ActionError("%s must be between %d and %d" % (k, lo, hi))
         th[k] = n
     if th.get("eta_slip_crit", 99) < th.get("eta_slip_warn", 0) or th.get("hub_wait_crit", 99) < th.get("hub_wait_warn", 0) \
-            or th.get("deviation_crit_nm", 99999) < th.get("deviation_warn_nm", 0) or th.get("pol_wait_crit", 99) < th.get("pol_wait_warn", 0) or th.get("pod_wait_crit", 99) < th.get("pod_wait_warn", 0):
+            or th.get("deviation_crit_nm", 99999) < th.get("deviation_warn_nm", 0) or th.get("pol_wait_crit", 99) < th.get("pol_wait_warn", 0) or th.get("pod_wait_crit", 99) < th.get("pod_wait_warn", 0) or th.get("empty_return_crit", 99) < th.get("empty_return_warn", 0):
         raise ActionError("A critical threshold cannot be lower than its warning threshold")
     email = {}
-    for k in ("to", "cc", "critical_to"):
+    for k in ("to", "cc", "critical_to", "escalate_to", "summary_to"):
         if k in (data.get("email") or {}):
             addrs = [a.strip() for a in data["email"][k] if a.strip()]
             bad = [a for a in addrs if not EMAIL.match(a)]

@@ -864,6 +864,44 @@ class InsightsTests(unittest.TestCase):
         self.assertIn("6 containers", subject)
 
 
+class EmptyReturnAndEscalationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        self.now = datetime(2026, 12, 10, 9, 0)
+        self.conn.execute("INSERT INTO bookings(booking_no, liner, pod, status, n_containers, closed) VALUES ('B1','MAERSK','Rotterdam','At POD',2,0)")
+        for no, typ, ts in (("C1", "GATE_OUT_POD", "2026-12-03 10:00:00"), ("C2", "GATE_OUT_POD", "2026-12-03 11:00:00"), ("C2", "EMPTY_IN", "2026-12-06 11:00:00")):
+            self.conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, ts, planned) VALUES (1,?,'x',?,'Rotterdam',?,0)", (no, typ, ts))
+        self.conn.commit()
+
+    def test_only_the_box_whose_empty_is_still_out_is_flagged(self):
+        b = dict(self.conn.execute("SELECT * FROM bookings").fetchone())
+        events = [dict(r) for r in self.conn.execute("SELECT * FROM events")]
+        found = [f for f in evaluate(b, events, self.now) if f.rule == "empty_return"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].severity, "warn")                    # 7 days: past 5, short of 8
+        self.assertIn("C1", found[0].detail)
+        self.assertNotIn("C2", found[0].detail)
+        later = [f for f in evaluate(b, events, self.now + timedelta(days=2)) if f.rule == "empty_return"]
+        self.assertEqual(later[0].severity, "crit")
+
+    def test_unacknowledged_critical_alert_escalates_once(self):
+        from tracker import alerts
+        ins = "INSERT INTO alerts(booking_id, rule, key, severity, title, status, created_at, ack_at) VALUES (1,?,?,?,?,'sent',?,?)"
+        self.conn.execute(ins, ("hold", "a", "crit", "old and ignored", "2026-12-08 08:00:00", None))
+        self.conn.execute(ins, ("hold", "b", "crit", "old but acknowledged", "2026-12-08 08:00:00", "2026-12-08 09:00:00"))
+        self.conn.execute(ins, ("hold", "c", "crit", "too recent", "2026-12-10 07:00:00", None))
+        self.conn.commit()
+        cfg = {"email": {"mode": "dry-run", "to": ["a@x.com"], "escalate_to": ["boss@x.com"]}}
+        self.assertIn("1 critical alert", alerts.escalate(self.conn, cfg, self.now, self.tmp))
+        self.assertEqual(alerts.escalate(self.conn, cfg, self.now, self.tmp), "nothing to escalate")
+        self.assertEqual(alerts.escalate(self.conn, {"email": {"to": ["a@x.com"]}}, self.now, self.tmp), "no escalation address set")
+        sent = os.listdir(os.path.join(self.tmp, "data", "outbox"))
+        self.assertEqual(len(sent), 1)
+        with open(os.path.join(self.tmp, "data", "outbox", sent[0])) as f:
+            self.assertIn("To: boss@x.com", f.read())
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

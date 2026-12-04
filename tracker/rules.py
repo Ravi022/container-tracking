@@ -31,12 +31,15 @@ DEFAULTS = {
     "arrival_alert_hour": 8,      # the notice for a new day is created from this local hour, so mail comes in the morning
     "pol_wait_warn": 5,           # days cargo has waited at the loading port (gated in or loaded) without the vessel sailing
     "pol_wait_crit": 10,
+    "empty_return_warn": 5,       # days since a box left the discharge port without the empty coming back to the line
+    "empty_return_crit": 8,       # (the vendor does not report free days, so this is YOUR own limit)
     "pod_wait_warn": 3,           # days cargo has sat at the discharge port after arriving, not yet gated out
     "pod_wait_crit": 7,
     "deviation_warn_nm": 200,     # ship is this far from the planned sea-lane route of its current leg
     "deviation_crit_nm": 500,
     "slow_knots": 6,              # under way but slower than this ...
     "slow_hours": 12,             # ... for this long, away from any port
+    "escalate_hours": 24,          # a critical alert nobody acknowledged for this long is emailed to email.escalate_to
     "zone_alerts": 1,             # 1 = tell me when a ship enters a watch zone (Red Sea, Hormuz, ...), 0 = off
     "arrival_radius_nm": 10,      # a ship this close to the discharge port, slow or moored, counts as arrived (AIS)
 }
@@ -320,6 +323,35 @@ def _watch_findings(b, events, vessel, positions, now, t, name) -> List[Finding]
     return out
 
 
+def _empty_return_findings(b, events, now, t, liner, pod) -> List[Finding]:
+    """Boxes that left the discharge port (gate-out) but whose empty has not been reported back (EMPTY_IN) yet.
+    The vendor gives no free days, so the limits are the user's own (empty_return_warn / empty_return_crit)."""
+    out_at, back = {}, set()
+    for e in events:
+        if e["planned"] or not e["container_no"]:
+            continue
+        if e["type"] == "GATE_OUT_POD":
+            out_at[e["container_no"]] = max(e["ts"], out_at.get(e["container_no"], ""))
+        elif e["type"] == "EMPTY_IN":
+            back.add(e["container_no"])
+    late = []
+    for no, ts in out_at.items():
+        d = parse(ts)
+        if no in back or d is None:
+            continue
+        days = (now - d).days
+        if days >= t["empty_return_warn"]:
+            late.append((no, days))
+    if not late:
+        return []
+    worst = max(d for _, d in late)
+    tier = "crit" if worst >= t["empty_return_crit"] else "warn"
+    return [Finding("empty_return", tier, tier,
+                    "%d empty container%s not returned, %d days since pickup at %s" % (len(late), "" if len(late) == 1 else "s", worst, pod),
+                    "Not yet returned: %s. Your limit is %d days (set in Settings)." % (", ".join(sorted(n for n, _ in late)), t["empty_return_warn"]),
+                    "Return the empties to %s's depot before detention charges grow." % liner)]
+
+
 def _container_findings(b, events, containers, now, t) -> List[Finding]:
     out: List[Finding] = []
     liner = b["liner"] or "the shipping line"
@@ -356,6 +388,7 @@ def _container_findings(b, events, containers, now, t) -> List[Finding]:
                                    "%s: last free day %s" % (no, "was %s" % lfd.strftime("%d %b") if left < 0 else lfd.strftime("%d %b")),
                                    "%s days of free time left at %s." % (max(left, 0), pod),
                                    "Pick the box up or ask for an extension before demurrage starts."))
+    out += _empty_return_findings(b, events, now, t, liner, pod)
     if b.get("tracking_stopped"):
         out.append(Finding("tracking_stopped", str(b["tracking_stopped"]), "crit", "Tracking has stopped for this booking",
                            "The vendor reports: %s." % b["tracking_stopped"], "Re-register the booking or check the number with %s." % liner))

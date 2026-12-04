@@ -124,6 +124,7 @@ const THR=[['plant_dwell_days','Days in plant before dispatch','Alert when cargo
   ['deviation_warn_nm','Ship off its route, warning (nm)','Distance from the planned sea-lane route of the current leg'],['deviation_crit_nm','Ship off its route, critical (nm)',''],
   ['slow_knots','Slow at sea below (knots)','A ship under way slower than this, away from any port'],['slow_hours','Slow at sea for (hours)','... for at least this long. Under 1 knot counts as stopped (critical)'],
   ['zone_alerts','Watch zone notices (1 = on, 0 = off)','Tell me when a ship enters the Red Sea, Hormuz, Black Sea or the piracy area'],
+['empty_return_warn','Empty not returned, warning (days)','Days since the box left the port with the empty still not back at the line. The vendor gives no free days, so set your own limit'],['empty_return_crit','Empty not returned, critical (days)',''],['escalate_hours','Escalate unanswered critical alerts after (hours)','If nobody acknowledges a critical alert in this time, the escalation address is emailed once'],
 ['free_time_warn_days','Last free day warning (days left)','Warn when the last free day at the destination is close'],
   ['stale_hours','No fresh data for (hours)','Warn when the vendor or line has gone quiet'],
   ['arrival_notice_days','Arrival notice starts (days before ETA)','A reminder every day from this many days before arrival until the cargo arrives'],['arrival_alert_hour','Arrival notice sent from (hour, 0 to 23)','The new day\'s notice is created from this local hour, so it reaches you in the morning'],
@@ -140,6 +141,8 @@ page(/^#\/settings$/,'settings',async quiet=>{
     <div class="card"><h3>Email</h3><div class="pad"><div class="form"><div><label for="m_mode">Mode</label><select id="m_mode"><option value="dry-run" ${s.email.mode==='dry-run'?'selected':''}>Dry run (save to a folder, send nothing)</option><option value="smtp" ${s.email.mode==='smtp'?'selected':''}>Send for real (SMTP)</option></select></div><div></div>
       <div><label for="m_to">Send alerts to (one address per line)</label><textarea id="m_to" rows="3">${esc((s.email.to||[]).join('\n'))}</textarea></div>
       <div><label for="m_crit">Critical alerts also go to</label><textarea id="m_crit" rows="3">${esc((s.email.critical_to||[]).join('\n'))}</textarea></div>
+      <div><label for="m_esc">Escalation: unanswered critical alerts also go to</label><textarea id="m_esc" rows="2">${esc((s.email.escalate_to||[]).join('\n'))}</textarea></div>
+      <div><label for="m_sum">Morning summary goes to (CEO)</label><textarea id="m_sum" rows="2">${esc((s.email.summary_to||[]).join('\n'))}</textarea></div>
       <div><label for="m_cc">Copy (CC)</label><textarea id="m_cc" rows="2">${esc((s.email.cc||[]).join('\n'))}</textarea></div>
       <div><label>Sending account</label><div class="muted" style="padding-top:6px">${esc(s.email.smtp_host||'')} ${s.email.from?'&middot; from '+esc(s.email.from):'&middot; from the login mailbox'}</div><button type="button" class="btn" id="mTest" style="margin-top:8px">Send a test email</button></div></div></div></div>
     <div class="card"><h3>Map</h3><div class="pad"><label style="display:flex;gap:8px;align-items:center;font-size:14px;font-weight:500;color:var(--ink)"><input type="checkbox" id="mp_red" ${(s.map||{}).avoid_red_sea?'checked':''}> Draw routes round Africa instead of through the Red Sea and Suez</label></div></div>
@@ -159,7 +162,7 @@ page(/^#\/settings$/,'settings',async quiet=>{
   const bindRm=()=>$$('[data-rm]').forEach(b=>b.onclick=()=>b.closest('.scrow').remove());bindRm();
   $('#scAdd').onclick=()=>{$('#scList').insertAdjacentHTML('beforeend',rowSc('',''));bindRm()};
   const collect=()=>{const th={};THR.forEach(([k])=>th[k]=$('#t_'+k).value);const sc={};$$('.scrow').forEach(r=>{const k=$('.sk',r).value.trim(),v=$('.sv',r).value.trim();if(k||v)sc[k]=v});
-    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),cc:lines('m_cc')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
+    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),escalate_to:lines('m_esc'),summary_to:lines('m_sum'),cc:lines('m_cc')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
   $('#saveSet').onclick=async()=>{try{await post('/api/settings',collect());toast('Settings saved','good')}catch(e){toast(e.message,'bad')}};
   $('#mTest').onclick=async()=>{try{await post('/api/settings',collect())}catch(e){return toast(e.message,'bad')}
     const mode=$('#m_mode').value,to=lines('m_to').join(', ')||'nobody';

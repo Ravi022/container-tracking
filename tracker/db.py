@@ -184,7 +184,7 @@ CREATE INDEX IF NOT EXISTS ix_events_booking ON events(booking_id, ts);
 
 # Columns added after the first release. connect() adds any that an older database file lacks.
 MIGRATIONS = {
-    "alerts": [("ack_at", "TEXT"), ("ack_by", "TEXT"), ("ack_note", "TEXT")],
+    "alerts": [("ack_at", "TEXT"), ("ack_by", "TEXT"), ("ack_note", "TEXT"), ("escalated_at", "TEXT")],
     "bookings": [("pol_locode", "TEXT"), ("pod_locode", "TEXT"), ("vessel_imo", "TEXT"), ("voyage", "TEXT"),
                  ("shipment_info", "TEXT"), ("line_checked_at", "TEXT"), ("tracking_stopped", "TEXT"),
                  ("routing_enabled", "INTEGER"), ("group_name", "TEXT")],
