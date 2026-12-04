@@ -7,3 +7,5 @@ data/
 __pycache__/
 *.pyc
 .DS_Store
+.env.bak*
+config.json.bak*
