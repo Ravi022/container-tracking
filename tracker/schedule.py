@@ -16,7 +16,7 @@ import traceback
 from datetime import datetime, timedelta
 from typing import Callable, Dict, Optional
 
-from . import alerts, ingest
+from . import alerts, ingest, insights
 from .db import connect, iso, parse
 
 DEFAULTS = {"sync_hours": 4, "digest_hour": 8}
@@ -125,6 +125,14 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                 except Exception as e:
                     result["digest_error"] = str(e)
                     log("digest failed: %s" % e)
+            if d["digest"] and not dry_run and (cfg.get("email") or {}).get("summary_to"):
+                try:
+                    subj, text, html = insights.summary_email(conn, now)
+                    result["summary"] = alerts.send_email(cfg, subj, text, html, root=root, to_override=cfg["email"]["summary_to"])
+                    log("ceo summary: %s" % result["summary"])
+                except Exception as e:
+                    result["summary_error"] = str(e)
+                    log("ceo summary failed: %s" % e)
             if not any(d.values()):
                 log("nothing due (next sync in %.1f h)" % max(0, float(sched["sync_hours"]) - (now - parse(st["last_sync"])).total_seconds() / 3600))
         finally:

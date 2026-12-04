@@ -177,3 +177,7 @@ details summary{cursor:pointer;font-weight:600}
 .etabody{padding-top:8px;border-top:1px solid var(--line,#e3e6ee);margin-top:6px}
 .etabody table{border-collapse:collapse}.etabody td{padding:3px 10px 3px 0;vertical-align:top}
 .etabody tr.off td{opacity:.65}.etabody tr.best td:first-child{font-weight:700}
+
+.calhead,.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.calhead div{font-size:12px;color:var(--muted);padding:4px 6px}
+.cal{min-height:92px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 6px;font-size:12px}.cal.off{background:transparent;border-color:transparent}.cal.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.cal b{font-size:12px;color:var(--muted)}.calit{display:block;margin-top:3px;padding:3px 5px;border-radius:5px;background:var(--accent);color:#fff;text-decoration:none;line-height:1.25}.calit span{opacity:.85;font-size:11px}.calit.done{background:#8a94a6}

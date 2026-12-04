@@ -243,6 +243,11 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
             if path == "/api/vessels/ids":
                 from . import vesselids
                 return self._json(vesselids.save(conn, cfg, d.get("name", ""), d.get("imo", ""), d.get("mmsi", ""), verify=not d.get("skip_check")))
+            if path == "/api/ceo-summary/send":
+                from . import insights
+                subj, text, html = insights.summary_email(conn, datetime.now())
+                to = (cfg.get("email") or {}).get("summary_to") or None
+                return self._json({"ok": True, "result": alerts.send_email(cfg, subj, text, html, root=root, to_override=to)})
             if path == "/api/alerts/run":
                 found = alerts.refresh_alerts(conn, datetime.now(), alerts.settings(cfg))
                 msg = alerts.send_new_alerts(conn, cfg, root) if d.get("send") else "not emailed"
@@ -388,6 +393,15 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(dwell.compute(conn, datetime.now(), cfg.get("thresholds")))
             if path == "/api/analytics":
                 return self._json(analytics.compute(conn, datetime.now()))
+            if path == "/api/ceo-summary":
+                from . import insights
+                return self._json(insights.summary(conn, datetime.now()))
+            if path == "/api/delays":
+                from . import insights
+                return self._json({"delays": insights.delays(conn, datetime.now()), "reliability": insights.reliability(conn, datetime.now())})
+            if path == "/api/calendar":
+                from . import insights
+                return self._json(insights.calendar(conn, (q.get("month") or [""])[0], datetime.now()))
             if path == "/api/tracking":
                 return self._json(_rows(conn.execute(
                     "SELECT b.id, b.booking_no, b.liner, b.scac, b.provider_ref, b.closed, b.last_sync, b.line_checked_at, b.tracking_stopped,"

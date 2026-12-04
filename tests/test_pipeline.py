@@ -825,6 +825,45 @@ class AutoLookupTests(unittest.TestCase):
         self.assertEqual(len(self.va.queries), n)
 
 
+class InsightsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        self.now = datetime(2026, 12, 5, 9, 0)
+        ins = "INSERT INTO bookings(booking_no, liner, pod, status, n_containers, eta_pod, eta_pod_original, closed) VALUES (?,?,?,?,?,?,?,0)"
+        self.conn.execute(ins, ("B1", "MAERSK", "Rotterdam", "Mid Sea", 2, "2026-12-14 00:00:00", "2026-12-08 00:00:00"))
+        self.conn.execute(ins, ("B2", "MAERSK", "Antwerp", "Mid Sea", 1, "2026-12-09 00:00:00", "2026-12-09 00:00:00"))
+        self.conn.execute(ins, ("B3", "CMA CGM", "Antwerp", "Mid Sea", 3, "2026-12-20 00:00:00", "2026-12-19 00:00:00"))
+        for bid, seen, eta in ((1, "2026-12-01 10:00:00", "2026-12-08 00:00:00"), (1, "2026-12-03 10:00:00", "2026-12-11 00:00:00"), (1, "2026-12-04 10:00:00", "2026-12-14 00:00:00")):
+            self.conn.execute("INSERT INTO eta_history(booking_id, seen_at, eta_pod) VALUES (?,?,?)", (bid, seen, eta))
+        self.conn.commit()
+
+    def test_delay_tracker_lists_each_eta_change(self):
+        from tracker import insights
+        d = insights.delays(self.conn, self.now)
+        self.assertEqual([x["booking_no"] for x in d], ["B1", "B3"])
+        self.assertEqual(d[0]["moved_days"], 6.0)
+        self.assertEqual([h["change_days"] for h in d[0]["history"]], [3.0, 3.0])
+
+    def test_reliability_counts_on_time_by_line(self):
+        from tracker import insights
+        r = {x["liner"]: x for x in insights.reliability(self.conn, self.now)}
+        self.assertEqual(r["MAERSK"]["on_time_pct"], 50)
+        self.assertEqual(r["CMA CGM"]["on_time_pct"], 100)
+        self.assertEqual(r["MAERSK"]["worst_slip_days"], 6.0)
+
+    def test_calendar_and_summary(self):
+        from tracker import insights
+        c = insights.calendar(self.conn, "2026-12", self.now)
+        self.assertEqual(c["total_shipments"], 3)
+        self.assertEqual(sorted(c["days"]), ["2026-12-09", "2026-12-14", "2026-12-20"])
+        s = insights.summary(self.conn, self.now)
+        self.assertEqual((s["shipments"], s["containers"]), (3, 6))
+        self.assertEqual([a["booking_no"] for a in s["arrivals"]], ["B2", "B1"])      # B3 is more than 14 days away
+        subject, text, html = insights.summary_email(self.conn, self.now)
+        self.assertIn("6 containers", subject)
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

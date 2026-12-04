@@ -121,16 +121,16 @@ def compose_digest(conn, now: datetime):
     return subject, text, html
 
 
-def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = False, root: str = ".") -> str:
+def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = False, root: str = ".", to_override=None) -> str:
     """mode 'dry-run' writes the email to data/outbox; mode 'smtp' really sends it."""
     em = cfg.get("email", {})
     login = os.environ.get(em.get("username_env", "SMTP_USER"), "")
     if not em.get("from") or "your-company" in em.get("from", ""):
         em = dict(em, **{"from": login if "@" in login else "tracking@example.com"})
-    to = (em.get("critical_to") if critical and em.get("critical_to") else em.get("to")) or []
+    to = list(to_override) if to_override else (em.get("critical_to") if critical and em.get("critical_to") else em.get("to")) or []
     msg = EmailMessage()
     msg["Subject"], msg["From"], msg["To"] = subject, em.get("from", "tracking@example.com"), ", ".join(to)
-    if em.get("cc"):
+    if em.get("cc") and not to_override:
         msg["Cc"] = ", ".join(em["cc"])
     msg.set_content(text)
     msg.add_alternative(html, subtype="html")
@@ -149,7 +149,7 @@ def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = F
             s.starttls(context=ssl.create_default_context())
         if user:
             s.login(user, pw)
-        s.send_message(msg, to_addrs=to + list(em.get("cc", [])))
+        s.send_message(msg, to_addrs=to + ([] if to_override else list(em.get("cc", []))))
     return "sent to " + ", ".join(to)
 
 
