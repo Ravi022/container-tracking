@@ -727,6 +727,42 @@ class VesselIdTests(unittest.TestCase):
             self.assertEqual(json.load(f)["providers"]["timetocargo"]["vessel_ids"]["NEW STAR"], {"imo": "9245770", "mmsi": "220164000"})
 
 
+class VesselApiCompareTests(unittest.TestCase):
+    class Fake:
+        def __init__(self, table): self.table, self.calls = table, 0
+        def position(self, imo):
+            self.calls += 1
+            return self.table.get(imo)
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.db = os.path.join(self.tmp, "t.db")
+        self.conn = connect(self.db)
+        for i, (imo, name) in enumerate([("9000001", "SHIP A"), ("9000002", "SHIP B"), ("9000003", "SHIP C")], 1):
+            self.conn.execute("INSERT INTO vessels(imo,name,mmsi) VALUES (?,?,?)", (imo, name, "20000000%d" % i))
+            self.conn.execute("INSERT INTO bookings(booking_no, vessel, vessel_imo, closed) VALUES (?,?,?,0)", ("BK%d" % i, name, imo))
+        now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M")
+        for imo, src in (("9000001", "SAT"), ("9000002", "TER")):                        # SHIP C has no Zylalabs position
+            self.conn.execute("INSERT INTO vessel_positions(imo, ts, ts_utc, lat, lon, src) VALUES (?,?,?,?,?,?)", (imo, now, now, 10.0, 80.0, src))
+        self.conn.commit()
+
+    def test_compare_counts_who_has_a_position_and_stays_in_budget(self):
+        from tracker import vesselapi
+        now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M")
+        fake = self.Fake({"9000002": {"name": "SHIP B", "lat": 10.5, "lon": 80.0, "ts_utc": now}, "9000003": {"name": "SHIP C", "lat": 1.0, "lon": 1.0, "ts_utc": now}})
+        rows = vesselapi.compare(self.conn, self.db, fake)
+        sm = vesselapi.summarize(rows)
+        self.assertEqual((sm["zylalabs_has_position"], sm["vesselapi_has_position"], sm["both"]), (2, 2, 1))
+        self.assertEqual((sm["only_zylalabs"], sm["only_vesselapi"]), (["SHIP A"], ["SHIP C"]))
+        both = [r for r in rows if r["name"] == "SHIP B"][0]
+        self.assertTrue(28 <= both["apart_nm"] <= 32)                                    # half a degree of latitude is about 30 nm
+        self.assertEqual(fake.calls, 3)
+        with self.assertRaises(vesselapi.VesselApiError):                               # a tight budget stops it before any call
+            vesselapi.compare(self.conn, self.db, fake, budget=4)
+        self.assertEqual(fake.calls, 3)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM vessel_positions").fetchone()[0], 2)   # the comparison never writes positions
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

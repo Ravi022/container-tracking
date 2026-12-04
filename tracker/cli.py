@@ -89,6 +89,8 @@ def run(argv=None) -> int:
     p = sub.add_parser("cycle", help="do whatever is due: sync, alert emails, daily digest (run this from a scheduler)")
     p.add_argument("--dry-run", action="store_true", help="send no email and remember nothing")
     p.add_argument("--force", action="store_true", help="sync now even if one ran recently")
+    p = sub.add_parser("vesselapi", help="compare VesselAPI (free plan) with Zylalabs on the ships of your open shipments")
+    p.add_argument("--budget", type=int, default=100, help="most calls to use this month (free plan is 150)")
     sub.add_parser("compare", help="compare the line's ETA with the ship's own AIS ETA, and score both once ships arrive")
     sub.add_parser("status", help="show what is in the database")
     sub.add_parser("template", help="write tracking_report_template.xlsx for the team to fill in")
@@ -186,6 +188,24 @@ def run(argv=None) -> int:
     elif a.cmd == "compare":
         from . import compare
         print(compare.text_report(compare.compute(conn)))
+    elif a.cmd == "vesselapi":
+        from . import vesselapi
+        key = os.environ.get("VESSELAPI_API_KEY", "")
+        if not key:
+            print("VESSELAPI_API_KEY is not set in .env")
+            return 2
+        try:
+            rows = vesselapi.compare(conn, dbp, vesselapi.Client(key), budget=a.budget)
+        except vesselapi.VesselApiError as e:
+            print("stopped:", e)
+            return 2
+        age = lambda h: "-" if h is None else ("%.0fh" % h if h < 48 else "%.1fd" % (h / 24))
+        print("%-22s %-14s %-14s %s" % ("ship", "Zylalabs", "VesselAPI", "apart"))
+        for r in rows:
+            za = "%s %s" % (age(r["zyla_age_h"]), (r["zyla"] or {}).get("src") or "") if r["zyla"] else "none"
+            va = age(r["vesselapi_age_h"]) if r["vesselapi"] else ("error" if r["error"] else "none")
+            print("%-22s %-14s %-14s %s" % (r["name"][:22], za, va, ("%s nm" % r["apart_nm"]) if "apart_nm" in r else ""))
+        print(vesselapi.summarize(rows))
     elif a.cmd == "vessels":
         from . import vesselpos
         print(vesselpos.poll_all(conn, dbp, cfg, force=a.force))
