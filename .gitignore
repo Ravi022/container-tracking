@@ -1,0 +1,9 @@
+# secrets and local settings
+.env
+config.json
+# runtime data: database, logs, vendor samples, scheduler state
+data/
+# python
+__pycache__/
+*.pyc
+.DS_Store

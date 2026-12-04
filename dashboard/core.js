@@ -1,0 +1,204 @@
+"use strict";
+/* Shared pieces: helpers, API client, router, login, toasts, modals, the map. */
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dt=s=>s?new Date(s):null;
+const fd=s=>s?dt(s).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'n/a';
+const fdy=s=>s?dt(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'n/a';
+const fdt=s=>s?dt(s).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'n/a';
+const lt=(u,tz)=>{if(!u)return'n/a';try{return new Date(u).toLocaleString('en-GB',{timeZone:tz||undefined,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){return fdt(u)}};
+const days=(a,b)=>a&&b?Math.round((dt(a)-dt(b))/864e5):null;
+const num=n=>Math.round(n||0).toLocaleString('en-US');
+const ago=s=>{if(!s)return'never';const m=Math.round((Date.now()-dt(s))/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
+const human=k=>String(k||'').replace(/^container\.transport\./,'').replace(/[._]/g,' ').replace(/^./,c=>c.toUpperCase());
+const LABEL={PLANT_GATE_IN:'Gate-in at plant',PLANT_DISPATCH:'Dispatched from plant',RAIL_DEPARTED:'Rail departed',EMPTY_OUT:'Empty container collected',GATE_IN_POL:'Gate-in at port of loading',
+  LOADED_POL:'Loaded on vessel',DEPARTED_POL:'Vessel departed',ARRIVED_TS:'Arrived at transshipment port',DISCHARGED_TS:'Discharged at transshipment port',LOADED_TS:'Loaded on onward vessel',
+  DEPARTED_TS:'Departed transshipment port',ARRIVED_POD:'Arrival at destination',DISCHARGED_POD:'Discharged at destination',GATE_OUT_POD:'Gate-out at destination',ROLLED:'Rolled to a later vessel',
+  EMPTY_IN:'Empty container returned',VESSEL_BERTHED:'Vessel berthed',RAIL_LOADED:'Loaded on rail',RAIL_ARRIVED:'Rail arrived',RAIL_UNLOADED:'Unloaded from rail',ARRIVED_INLAND:'Arrived at inland destination',OTHER:'Other event'};
+const evLabel=e=>e.type==='OTHER'&&e.detail?human(e.detail):(LABEL[e.type]||e.type);
+const CSTATUS={on_ship:'On vessel',new:'Booked',empty_out:'Empty collected',full_in:'Gate-in at port',discharged:'Discharged',available:'Available',picked_up:'Picked up',at_terminal:'At terminal',delivered:'Delivered',on_rail:'On rail',in_transit:'In transit'};
+const FIELD={equipment_height:'container height',equipment_length:'container length',equipment_type:'container type',final_destination_full_out_at:'final destination gate-out',pod_arrived_at:'arrival at port',pod_discharged_at:'discharge at port',pod_full_out_at:'gate-out at port',weight_in_lbs:'weight',seal_number:'seal number',ssl_lfd:'line last free day',empty_terminated_at:'empty return'};
+const fname=k=>FIELD[k]||String(k).replace(/_/g,' ');
+function statusClass(s){return s==='Delivered'||s==='At POD'?'ok':s==='Transshipment'?'warn':s==='Mid Sea'||s==='By Rail'?'acc':''}
+function health(b){return b.worst===2?'crit':b.worst===1?'warn':'ok'}
+function slip(b){return days(b.eta_pod,b.eta_pod_original)}
+function slipTag(b){const d=slip(b);if(d==null)return'';return d>=5?`<span class="tag crit">+${d}d vs first ETA</span>`:d>=2?`<span class="tag warn">+${d}d vs first ETA</span>`:d<=-1?`<span class="tag ok">${d}d early</span>`:'<span class="tag ok">On plan</span>'}
+function daysTo(s){if(!s)return null;return Math.ceil((dt(s)-Date.now())/864e5)}
+
+/* ---------- API ---------- */
+async function api(path,opts){
+  const o={cache:'no-store',headers:{}};
+  if(opts){o.method='POST';o.headers['X-Requested-With']='tracker';o.headers['Content-Type']='application/json';o.body=JSON.stringify(opts.body||{})}
+  const r=await fetch(path,o);
+  if(r.status===401&&!path.includes('/login')){showLogin();throw new Error('Login required')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));
+  return j;
+}
+const post=(p,body)=>api(p,{body});
+
+/* ---------- toasts and modals ---------- */
+function toast(msg,kind){const t=document.createElement('div');t.className='toast '+(kind||'');t.textContent=msg;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),kind==='bad'?7000:3500)}
+function modal(title,body,{ok='Save',onOk,cancel='Cancel',danger=false}={}){
+  const v=document.createElement('div');v.className='veil';
+  v.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><div class="bd">${body}</div><div class="ft"><button class="btn" data-x>${esc(cancel)}</button>${onOk?`<button class="btn ${danger?'bad':'pri'}" data-ok>${esc(ok)}</button>`:''}</div></div>`;
+  document.body.appendChild(v);
+  const close=()=>{v.remove();document.removeEventListener('keydown',esc_)};
+  const esc_=e=>{if(e.key==='Escape')close()};document.addEventListener('keydown',esc_);
+  v.addEventListener('click',e=>{if(e.target===v||e.target.hasAttribute('data-x'))close()});
+  const first=$('input,select,textarea',v);if(first)first.focus();
+  if(onOk)$('[data-ok]',v).onclick=async ev=>{const b=ev.target;b.disabled=true;try{const r=await onOk(v);if(r!==false)close()}catch(e){toast(e.message,'bad')}finally{b.disabled=false}};
+  return {close,el:v};
+}
+const confirmBox=(title,msg,onOk,label='Confirm')=>modal(title,`<p style="margin:0">${msg}</p>`,{ok:label,onOk,danger:true});
+
+/* ---------- login ---------- */
+function showLogin(){
+  if($('#loginv'))return;
+  const v=document.createElement('div');v.id='loginv';v.className='veil';v.style.background='var(--bg)';
+  v.innerHTML=`<form class="login"><h2 class="pg" style="margin-bottom:12px">Container Tracking</h2><label for="pw">Password</label><input id="pw" type="password" style="width:100%" autocomplete="current-password" autofocus><p class="err" id="lerr" hidden style="margin-top:12px"></p><button class="btn pri" style="width:100%;margin-top:14px">Log in</button></form>`;
+  document.body.appendChild(v);
+  $('form',v).onsubmit=async e=>{e.preventDefault();try{await post('/api/login',{password:$('#pw').value});v.remove();route()}catch(x){$('#lerr').hidden=false;$('#lerr').textContent=x.message}};
+}
+
+/* ---------- ship facts shared by the map popups and the vessel pages ---------- */
+const ageTxt=h=>h==null?'n/a':h<1?Math.max(1,Math.round(h*60))+' min':h<48?(Math.round(h*10)/10)+' h':Math.round(h/24)+' days';
+const srcName=x=>x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':'AIS';
+const ageClass=h=>h==null?'':h<12?'ok':h<48?'warn':'crit';
+function shipFacts(p){
+  const r=[];
+  r.push(`<b style="color:#14885a">${srcName(p.src)}</b> &middot; ${ageTxt(p.age_h)} old (${fdt(p.as_of)})`);
+  const mv=[];if(p.speed!=null)mv.push(p.speed+' kn');if(p.heading!=null)mv.push('heading '+Math.round(p.heading)+'&deg;');else if(p.course!=null)mv.push('course '+Math.round(p.course)+'&deg;');
+  if(mv.length)r.push(mv.join(' &middot; '));
+  if(p.navstat_name)r.push(esc(p.navstat_name)+(p.zone?' &middot; '+esc(p.zone):'')+(p.eca?' &middot; emission control area':''));
+  if(p.destination)r.push('Bound for <b>'+esc(p.destination)+'</b>'+(p.eta_ais?', ship ETA '+fdt(p.eta_ais):''));
+  if(p.eta_predicted)r.push('Predicted ETA '+fdt(p.eta_predicted));
+  if(p.distance_remaining!=null)r.push(num(p.distance_remaining)+' nm remaining');
+  if(p.draught)r.push('Draught '+p.draught+' m'+(p.max_draught?' of '+p.max_draught+' m':''));
+  return r.join('<br>');
+}
+
+/* ---------- map (used by the overview, the map page and the shipment page) ---------- */
+const MAPS={};
+function shipIcon(h,fill,op){return L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:`<svg class="ship" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg);opacity:${op||1}"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${fill||'#cc2d43'}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`})}
+function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
+  if(typeof L==='undefined'){el.innerHTML='<div class="empty">The map library could not load. This computer needs internet access for the map.</div>';return null}
+  key=key||el.id;let prev=null;
+  if(MAPS[key]){if(keep)prev={c:MAPS[key].getCenter(),z:MAPS[key].getZoom()};MAPS[key].remove();delete MAPS[key]}
+  const m=L.map(el,{worldCopyJump:true,minZoom:2}).setView([20,60],3);MAPS[key]=m;
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:10,attribution:'&copy; OpenStreetMap contributors'}).addTo(m);
+  const all=[],ships={};
+  bookings.forEach(b=>{
+    if(!b)return;
+    if(b.route&&b.route.length){L.polyline(b.route,{color:'#7d8aa0',weight:3,dashArray:'7 7',opacity:.9}).addTo(m);b.route.forEach(p=>all.push(p))}
+    const real=b.trail&&b.trail.length>1;
+    if(!real&&b.route_done&&b.route_done.length>1)L.polyline(b.route_done,{color:'#1f4fd8',weight:4}).addTo(m);
+    if(real){L.polyline(b.trail.map(t=>[t[0],t[1]]),{color:'#0e8f6a',weight:4,opacity:.9}).addTo(m);
+      b.trail.forEach(t=>{all.push([t[0],t[1]]);L.circleMarker([t[0],t[1]],{radius:4,color:'#fff',weight:1.5,fillColor:t[3]==='SAT'?'#7a3fd1':'#0e8f6a',fillOpacity:1}).addTo(m)
+        .bindTooltip(srcName(t[3])+' &middot; '+fdt(t[2])+(t[4]!=null?' &middot; '+t[4]+' kn':''))})}
+    (b.stops||[]).forEach((st,i)=>{
+      const last=i===b.stops.length-1,role=i===0?'Port of loading':last?'Destination port':'Transshipment port';
+      L.circleMarker([st.lat,st.lon],{radius:last?9:7,color:'#1f4fd8',weight:3,fillColor:st.planned?'#fff':'#1f4fd8',fillOpacity:1}).addTo(m)
+        .bindTooltip(st.name,{permanent:bookings.length<4,direction:'top',offset:[0,-6]})
+        .bindPopup(`<b>${esc(st.name)}</b><br>${role}<br>${st.planned?'Expected ':'Reached '}${fdt(st.first)}`);
+    });
+    const p=b.position,vl=b.vessel_live;
+    const head=`<b>${esc(b.vessel||'Vessel')} ${esc(b.voyage||'')}</b><br>Shipment <span class="mono">${esc(b.booking_no)}</span> &middot; ${(b.containers||[]).length} containers<br>${esc(b.pol||'')} &rarr; ${esc(b.pod||'')}<br>`;
+    const tail=`<br>ETA at destination (line) ${fd(b.eta)}`+(onOpen?`<br><a href="#/shipments/${b.id}">Open shipment</a>`:'');
+    if(p){
+      all.push([p.lat,p.lon]);
+      ships[b.id]=L.marker([p.lat,p.lon],{icon:shipIcon(p.heading!=null?p.heading:p.course,p.source==='ais'?'#0e8f6a':'#cc2d43'),zIndexOffset:1000}).addTo(m).bindPopup(
+        head+(p.source==='ais'?shipFacts(p):(p.leg?esc(p.leg)+'<br>':'')+'<b style="color:#bd7300">Estimated position</b> (from sailing time and route)'+
+        (p.progress!=null?'<br>'+Math.round(p.progress*100)+'% of this leg &middot; about '+num(p.nm_left)+' nm to go':''))+tail);
+    }else if(vl){
+      all.push([vl.lat,vl.lon]);
+      ships[b.id]=L.marker([vl.lat,vl.lon],{icon:shipIcon(vl.heading!=null?vl.heading:vl.course,'#8a94a6',.7),zIndexOffset:900}).addTo(m).bindPopup(
+        head+'<b style="color:#bd7300">Last heard '+ageTxt(vl.age_h)+' ago</b><br>'+shipFacts(vl)+tail);
+    }
+  });
+  if(prev)m.setView(prev.c,prev.z);else if(all.length&&fit)m.fitBounds(all,{padding:[40,40],maxZoom:6});
+  setTimeout(()=>m.invalidateSize(),50);
+  m.ships=ships;
+  return m;
+}
+const mapLegend=(est)=>`<span><i style="background:#0e8f6a"></i>Real track (stored AIS positions)</span><span><i></i>Sailed so far (estimated)</span><span><i class="dash"></i>Planned route (follows sea lanes)</span><span><b class="dot"></b>Port reached</span><span><b class="dot" style="background:#fff"></b>Port expected</span>`+(est?'<span class="badge">A red ship is an estimate. A green ship is a real AIS position; a grey ship was last heard some time ago.</span>':'<span class="badge ok">Green ship = real AIS position</span>');
+
+/* ---------- router ---------- */
+const PAGES=[];           // [regex, handler, navKey]
+let CURRENT=null,Q={};
+function page(re,nav,fn){PAGES.push([re,nav,fn])}
+async function route(quiet){
+  const raw=(location.hash||'#/').split('?');const path=raw[0];Q=Object.fromEntries(new URLSearchParams(raw[1]||''));
+  for(const [re,nav,fn] of PAGES){
+    const m=path.match(re);if(!m)continue;
+    $$('nav.side a').forEach(a=>a.classList.toggle('on',a.dataset.nav===nav));
+    CURRENT={fn,nav,quiet};
+    try{await fn(...m.slice(1),quiet);refreshChrome()}catch(e){if(e.message!=='Login required')$('#view').innerHTML=`<div class="err">${esc(e.message)}${/fetch|network/i.test(e.message)?'. Is the server still running? Start it with: python3 -m tracker serve':''}</div>`}
+    return;
+  }
+  $('#view').innerHTML='<div class="empty">Page not found. <a href="#/">Go to Overview</a></div>';
+}
+function setView(html){$('#view').innerHTML=html}
+const busy=()=>document.querySelector('.veil')||/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'');
+
+/* ---------- shell: search, sync, theme, badges ---------- */
+async function refreshChrome(){
+  try{
+    const [h,al]=await Promise.all([api('/api/health'),api('/api/alerts')]);
+    const open=al.filter(a=>!a.ack_at).length;
+    const n=$('#navAlerts');n.hidden=!open;n.textContent=open;
+    $('#sync').textContent=h.last_sync?'Updated '+ago(h.last_sync):'No data yet';
+    $('#badges').innerHTML=h.live_vessel_positions?'<span class="badge ok">Live AIS</span>':'<span class="badge" title="No recent AIS position for any ship">Ship position estimated</span>';
+    $('#foot').innerHTML=`Vendor: ${esc(h.provider||'n/a')}<br>Email: ${esc(h.email_mode)}`;
+    const b=$('#syncBtn');b.disabled=!!(h.sync&&h.sync.running);b.innerHTML=h.sync&&h.sync.running?'<span class="sp"></span> Refreshing':'Refresh from vendor';
+    return h;
+  }catch(e){}
+}
+async function runSync(only){
+  const b=$('#syncBtn');b.disabled=true;b.innerHTML='<span class="sp"></span> Refreshing';
+  try{
+    const r=await post('/api/sync',only?{booking_id:only}:{});
+    if(!r.started)toast('A refresh is already running');
+    for(let i=0;i<120;i++){await new Promise(x=>setTimeout(x,2500));const j=await api('/api/sync/status');
+      if(!j.running){j.error?toast('Refresh failed: '+j.error,'bad'):toast('Refreshed: '+((j.stats||{}).synced||0)+' synced, '+((j.stats||{}).not_found||0)+' not found yet, '+((j.stats||{}).errors||0)+' errors','good');break}}
+  }catch(e){toast(e.message,'bad')}
+  await refreshChrome();route(true);
+}
+function applyTheme(t){if(t)document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme}
+async function start(){
+  applyTheme(localStorage.getItem('theme'));
+  $('#themeBtn').onclick=()=>{const dark=matchMedia('(prefers-color-scheme:dark)').matches;const cur=document.documentElement.dataset.theme||(dark?'dark':'light');const n=cur==='dark'?'light':'dark';localStorage.setItem('theme',n);applyTheme(n)};
+  $('#syncBtn').onclick=()=>runSync();
+  $('#gsearch').addEventListener('keydown',e=>{if(e.key==='Enter'){location.hash='#/shipments?q='+encodeURIComponent(e.target.value.trim())}});
+  $('#logoutBtn').onclick=async()=>{await post('/api/logout');location.reload()};
+  window.addEventListener('hashchange',()=>route());
+  try{const me=await api('/api/me');$('#logoutBtn').hidden=!me.auth_required;if(me.auth_required&&!me.authenticated){showLogin();return}}catch(e){}
+  await refreshChrome();route();
+  setInterval(async()=>{if(document.hidden||busy())return;await refreshChrome();if(CURRENT&&CURRENT.nav!=='settings'&&CURRENT.nav!=='add')route(true)},60000);
+}
+
+function bestEtaBox(be,b){
+  if(!be||!be.eta)return '';
+  const ship=be.source==='ship',sh=be.shift_days;
+  const diff=ship&&sh?` <span class="tag ${Math.abs(sh)>=3?'crit':Math.abs(sh)>=1?'warn':'ok'}">${sh>0?'+':''}${sh.toFixed(1)} days from the line</span>`:'';
+  return `<div class="card"><div class="pad"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.04em">Best estimate of arrival</div>
+    <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:4px 0"><span style="font-size:24px;font-weight:700">${fdt(be.eta)}</span>
+    <span class="tag ${ship?'acc':''}">${esc(be.label)}</span>${diff}</div>
+    <div class="muted" style="font-size:13px">${esc(be.reason)}</div>
+    ${ship&&be.line_eta?`<div class="muted" style="font-size:13px;margin-top:2px">Shipping line says ${fdt(be.line_eta)}.</div>`:''}</div></div>`;
+}
+
+let ETA_OPEN=false;
+document.addEventListener('toggle',e=>{if(e.target.classList&&e.target.classList.contains('etapanel'))ETA_OPEN=e.target.open},true);
+function etaPanel(ep){
+  if(!ep)return '';
+  const diff=r=>{if(r.diff_days==null)return '';const a=Math.abs(r.diff_days),t=a<1?Math.round(a*24)+' h':a.toFixed(1)+' days';
+    return `<span class="tag ${a>=3?'crit':a>=1?'warn':'ok'}">${r.diff_days>=0?'+':'-'}${t}</span>`};
+  const bs=ep.best,star=ep.rows.find(r=>r.key===bs.source)||ep.rows[0];
+  return `<details class="etapanel"${ETA_OPEN?' open':''}><summary><span class="muted">ETA</span> <b>${fdt(bs.eta)}</b> <span class="tag ${bs.source==='ship'?'acc':''}">&#9733; ${esc(bs.label)}</span></summary>
+    <div class="etabody"><table>${ep.rows.map(r=>`<tr class="${r.applies?'':'off'}${r.key===bs.source?' best':''}"><td>${r.key===bs.source?'&#9733; ':''}${esc(r.label)}</td>
+      <td>${r.applies?'<b>'+fdt(r.eta)+'</b>':r.eta?'<s>'+fdt(r.eta)+'</s>':'<span class="muted">n/a</span>'}</td><td>${r.applies?diff(r):''}</td>
+      <td class="muted">${esc(r.applies?r.note:(r.reason||''))}</td></tr>`).join('')}</table>
+      <div class="muted" style="font-size:12px;margin-top:6px">For viewing only. Planning uses the starred one. Differences are against the shipping line.</div></div></details>`;
+}

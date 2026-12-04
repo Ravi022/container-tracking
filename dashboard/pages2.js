@@ -1,0 +1,181 @@
+"use strict";
+/* Pages: Containers, Map, Alerts, Add / Import, Analytics, Settings. */
+
+/* ---------------- Containers ---------------- */
+const CT={q:'',status:'all',line:'all',issues:false,closed:false};
+page(/^#\/containers$/,'containers',async quiet=>{
+  const cn=await api('/api/containers');
+  if(Q.q!==undefined&&!quiet)CT.q=Q.q;
+  const statuses=[...new Set(cn.map(c=>c.status).filter(Boolean))],lines=[...new Set(cn.map(c=>c.liner).filter(Boolean))];
+  const draw=()=>{
+    const q=CT.q.toLowerCase();
+    const rows=cn.filter(c=>(CT.closed||!c.closed)&&(CT.status==='all'||c.status===CT.status)&&(CT.line==='all'||c.liner===CT.line)&&(!CT.issues||c.holds.length||c.fees.length)&&
+      (!q||[c.container_no,c.booking_no,c.liner,c.pod,c.pol,c.vessel,c.seal].join(' ').toLowerCase().includes(q)));
+    $('#cbody').innerHTML=rows.map(c=>`<tr class="click ${c.closed?'closed':''}" data-go="${c.booking_id}"><td><span class="mono">${esc(c.container_no)}</span><span class="sub">${esc((c.size||'')+' '+(c.ctype||''))}</span></td>
+      <td>${esc(c.booking_no)}<span class="sub">${esc(c.pol||'')} &rarr; ${esc(c.pod||'')}</span></td><td>${esc(c.liner||'')}</td>
+      <td><span class="pill ${statusClass(c.booking_status)}">${esc(CSTATUS[c.status]||c.status||'n/a')}</span></td>
+      <td>${esc(c.vessel||'')}<span class="sub">${esc(c.voyage||'')}</span></td><td>${fd(c.eta_pod)}</td>
+      <td>${c.holds.length?'<span class="tag crit">Hold: '+esc(c.holds.join(', '))+'</span> ':''}${c.fees.length?'<span class="tag warn">Fees due</span> ':''}${c.pickup_lfd?'Last free day '+fd(c.pickup_lfd):c.available?'<span class="tag ok">Ready</span>':'<span class="muted">Not yet</span>'}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No containers match.</td></tr>';
+    $('#ccount').textContent=rows.length+' of '+cn.length+' containers';
+    $$('#cbody [data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go+'/containers');
+  };
+  setView(`<h2 class="pg">Containers</h2><p class="pgsub" id="ccount"></p>
+    <div class="bar"><input type="search" id="cq" placeholder="Filter by container, shipment, line, port, vessel" value="${esc(CT.q)}" style="flex:1;min-width:220px;max-width:420px">
+      <select id="cs" aria-label="Status"><option value="all">All statuses</option>${statuses.map(s=>`<option value="${esc(s)}" ${CT.status===s?'selected':''}>${esc(CSTATUS[s]||s)}</option>`).join('')}</select>
+      <select id="cl" aria-label="Line"><option value="all">All lines</option>${lines.map(l=>`<option ${CT.line===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
+      <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="ci" ${CT.issues?'checked':''}> Only holds or fees</label>
+      <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="cc" ${CT.closed?'checked':''}> Show stopped</label>
+      <span class="grow"></span><a class="btn" href="/api/export/containers.csv">Export CSV</a></div>
+    <div class="card"><div class="wrap"><table><thead><tr><th>Container</th><th>Shipment</th><th>Line</th><th>Status</th><th>Vessel</th><th>ETA</th><th>Holds, fees, pickup</th></tr></thead><tbody id="cbody"></tbody></table></div></div>`);
+  $('#cq').oninput=e=>{CT.q=e.target.value;draw()};$('#cs').onchange=e=>{CT.status=e.target.value;draw()};$('#cl').onchange=e=>{CT.line=e.target.value;draw()};
+  $('#ci').onchange=e=>{CT.issues=e.target.checked;draw()};$('#cc').onchange=e=>{CT.closed=e.target.checked;draw()};
+  draw();
+});
+
+/* ---------------- Map ---------------- */
+page(/^#\/map$/,'map',async quiet=>{
+  const mp=await api('/api/map');
+  const est=mp.bookings.some(b=>b.position&&b.position.source==='estimated');
+  setView(`<h2 class="pg">Map</h2><p class="pgsub">${mp.bookings.length} open shipments. ${mp.live_vessel_positions?'Real AIS positions where available; the rest are estimated.':'Ship positions are estimated from sailing times and the sea route.'}</p>
+    <div class="grid2" style="grid-template-columns:300px 1fr;align-items:start"><div class="card maplist" id="mlist">${mp.bookings.map(b=>`<div data-b="${b.id}"><span class="mono">${esc(b.booking_no)}</span> <span class="pill ${statusClass(b.status)}">${esc(b.status||'')}</span><span class="sub">${esc(b.pol||'')} &rarr; ${esc(b.pod||'')}</span><span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')} &middot; ETA ${fd(b.eta)}</span>
+      <span class="sub">${b.position?(b.position.source==='ais'?srcName(b.position.src)+', '+ageTxt(b.position.age_h)+' old':'Estimated position')+(b.position.nm_left?', '+num(b.position.nm_left)+' nm to go':''):b.vessel_live?'Last heard '+ageTxt(b.vessel_live.age_h)+' ago':'Not at sea'}</span></div>`).join('')||'<div class="empty">No shipments yet</div>'}</div>
+      <div class="card" style="margin:0"><div class="mapbox tall" id="bigmap"></div><div class="mapnote">${mapLegend(est)}</div></div></div>`);
+  const m=drawMap($('#bigmap'),mp.bookings,{keep:true,key:'big'});
+  $$('#mlist [data-b]').forEach(r=>r.onclick=()=>{const b=mp.bookings.find(x=>x.id==r.dataset.b);if(!m||!b)return;
+    if(b.position){m.flyTo([b.position.lat,b.position.lon],5);const s=m.ships[b.id];if(s)s.openPopup()}else if(b.route.length)m.fitBounds(b.route,{padding:[40,40]})});
+});
+
+/* ---------------- Alerts ---------------- */
+let ALERT_TAB='open';
+page(/^#\/alerts$/,'alerts',async quiet=>{
+  const al=await api('/api/alerts?status='+ALERT_TAB);
+  const draw=()=>route(true);
+  const crit=al.filter(a=>a.severity==='crit').length;
+  setView(`<h2 class="pg">Alerts</h2><p class="pgsub">Problems the rules found. Each one is emailed once and cleared automatically when the problem goes away.</p>
+    <div class="bar">${[['open','Open'],['resolved','Resolved'],['all','All']].map(([k,l])=>`<button class="chip ${ALERT_TAB===k?'on':''}" data-t="${k}">${l}</button>`).join('')}<span class="grow"></span>
+      <button class="btn" id="aCheck">Check now</button><button class="btn" id="aMail">Check and email new alerts</button><a class="btn" href="/api/export/alerts.csv">Export CSV</a></div>
+    <div class="card"><div class="pad">${al.length?al.map(a=>alertCard(a,null,true)).join(''):'<div class="empty">No alerts here.</div>'}</div></div>
+    <p class="muted" style="font-size:12.5px">Rules and thresholds are on the <a href="#/settings">Settings</a> page. ${ALERT_TAB==='open'?crit+' critical.':''}</p>`);
+  $$('[data-t]').forEach(c=>c.onclick=()=>{ALERT_TAB=c.dataset.t;draw()});
+  bindAlerts(al,draw);
+  $('#aCheck').onclick=async()=>{const r=await post('/api/alerts/run',{});toast(r.new+' new, '+r.resolved+' resolved','good');draw()};
+  $('#aMail').onclick=async()=>{const s=await api('/api/settings');const to=(s.email.to||[]).join(', ')||'nobody (no recipients set)';
+    confirmBox('Email new alerts?','This runs the checks and then sends any alerts that have not been emailed yet to <b>'+esc(to)+'</b> ('+esc(s.email.mode)+' mode).',async()=>{const r=await post('/api/alerts/run',{send:true});toast(r.email,'good');draw()},'Send');};
+});
+
+/* ---------------- Add / Import ---------------- */
+page(/^#\/add$/,'add',async quiet=>{
+  if(quiet)return;
+  const [st,tr]=await Promise.all([api('/api/settings'),api('/api/tracking')]);
+  const lines=Object.keys(st.scac_map||{});
+  const f=(id,label,type='text',extra='',full)=>`<div class="${full?'full':''}"><label for="${id}">${label}</label><input id="${id}" type="${type}" ${extra}></div>`;
+  setView(`<h2 class="pg">Add / Import</h2><p class="pgsub">Add one shipment by hand or load your whole tracking report. New shipments are registered with the vendor when you refresh.</p>
+    <div class="grid2"><div class="card"><h3>Add one shipment</h3><div class="pad"><form id="addForm" class="form">
+      ${f('a_booking_no','Booking number *','text','required')}${f('a_bl_no','B/L number (more reliable, optional)')}
+      <div><label for="a_liner">Shipping line *</label><select id="a_liner">${lines.map(l=>`<option>${esc(l)}</option>`).join('')}<option value="__other">Other (enter code)</option></select></div>
+      <div id="scacBox" hidden><label for="a_scac">Line code (SCAC)</label><input id="a_scac" maxlength="5" placeholder="e.g. HDMU"></div>
+      ${f('a_pod','Destination (Port, Country)','text','placeholder="Casablanca, Morocco"')}${f('a_n_containers','Number of containers','number','min="1" value="1"')}
+      ${f('a_container_nos','Container numbers (optional, comma separated)','text','',1)}
+      ${f('a_buyer','Buyer')}${f('a_latest_delivery','Latest delivery date','date')}${f('a_penalty_per_day','Penalty per day late','number','min="0"')}${f('a_free_days','Free days at destination','number','min="0"')}
+      <div class="full"><button class="btn pri">Add shipment</button></div></form></div></div>
+    <div class="card"><h3>Import your report</h3><div class="pad"><div class="drop" id="drop"><p style="margin-top:0">Drop your Container Tracking Report here (.xlsx or .csv)</p><input type="file" id="file" accept=".xlsx,.csv"><p class="muted" style="font-size:12.5px;margin-bottom:0">Totals rows are skipped. Importing again updates existing shipments and never resets the first-seen ETA.</p></div>
+      <p><a href="/api/template.xlsx">Download the Excel template</a> with the columns that unlock plant, penalty and free-time alerts.</p><div id="impResult"></div></div></div></div>
+    <div class="card"><h3>Vendor tracking status<span class="r"><button class="btn sm" id="tSync">Refresh all from vendor</button></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Line</th><th>Vendor status</th><th>Registered</th><th>Last vendor check</th><th></th></tr></thead><tbody>
+      ${tr.map(t=>`<tr class="${t.closed?'closed':''}"><td><a href="#/shipments/${t.id}">${esc(t.booking_no)}</a></td><td>${esc(t.liner||'')} <span class="muted mono">${esc(t.scac||'')}</span></td>
+      <td>${t.closed?'<span class="tag">Stopped</span>':t.provider_ref?`<span class="tag ${t.status==='failed'?'crit':'ok'}">${esc(t.status||'tracking')}</span>`:'<span class="tag warn">Not registered yet</span>'}${t.failed_reason?'<span class="sub">'+esc(t.failed_reason)+'</span>':''}</td>
+      <td>${fdt(t.registered_at)}</td><td>${t.last_sync?ago(t.last_sync):'never'}</td><td>${t.closed?'':`<button class="btn sm" data-sy="${t.id}">Refresh</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No shipments yet.</td></tr>'}</tbody></table></div></div>`);
+  $('#a_liner').onchange=e=>{$('#scacBox').hidden=e.target.value!=='__other'};
+  $('#addForm').onsubmit=async e=>{e.preventDefault();const g=k=>$('#a_'+k).value.trim();const other=g('liner')==='__other';
+    try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',pod:g('pod'),n_containers:g('n_containers'),container_nos:g('container_nos'),buyer:g('buyer'),latest_delivery:g('latest_delivery'),penalty_per_day:g('penalty_per_day'),free_days:g('free_days')});
+      toast('Added. Press "Refresh this shipment" to start tracking it.','good');location.hash='#/shipments/'+r.id}catch(x){toast(x.message,'bad')}};
+  const send=async file=>{if(!file)return;$('#impResult').innerHTML='<span class="sp"></span> Reading '+esc(file.name);
+    const buf=new Uint8Array(await file.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=0x8000)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));
+    try{const r=await post('/api/import',{filename:file.name,content_b64:btoa(bin)});const x=r.result;
+      $('#impResult').innerHTML=`<div class="note"><b>Imported.</b> ${Object.entries(x).filter(([k,v])=>typeof v==='number').map(([k,v])=>v+' '+esc(k.replace(/_/g,' '))).join(', ')}.</div>${(x.warnings||[]).length?`<div class="note warn">${x.warnings.map(esc).join('<br>')}</div>`:''}<a class="btn pri" href="#/shipments">See shipments</a> <button class="btn" id="afterSync">Refresh from vendor now</button>`;
+      $('#afterSync').onclick=()=>runSync()}catch(x){$('#impResult').innerHTML='<div class="err">'+esc(x.message)+'</div>'}};
+  $('#file').onchange=e=>send(e.target.files[0]);
+  const dz=$('#drop');dz.ondragover=e=>{e.preventDefault();dz.classList.add('over')};dz.ondragleave=()=>dz.classList.remove('over');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('over');send(e.dataTransfer.files[0])};
+  $('#tSync').onclick=()=>runSync();
+  $$('[data-sy]').forEach(b=>b.onclick=()=>runSync(+b.dataset.sy));
+});
+
+/* ---------------- Analytics ---------------- */
+page(/^#\/analytics$/,'analytics',async quiet=>{
+  const [a,dw]=await Promise.all([api('/api/analytics'),api('/api/dwell')]);
+  const bars=(rows,label,val,fmt=v=>v)=>{const mx=Math.max(1,...rows.map(r=>val(r)));return rows.map(r=>`<div class="hbar"><span>${esc(label(r))}</span><span class="t"><i style="width:${val(r)/mx*100}%"></i></span><b>${fmt(val(r))}</b></div>`).join('')||'<span class="muted">No data yet</span>'};
+  const weeks=a.arrivals_by_week,wmax=Math.max(1,...weeks.map(w=>w.containers));
+  setView(`<h2 class="pg">Analytics</h2><p class="pgsub">Worked out from the shipments in this system (${a.totals.bookings} shipments, ${a.totals.containers} containers). The more you track, the more useful these become.</p>
+    <div class="grid2"><div class="card"><h3>Arrivals by week (containers)</h3><div class="pad">${weeks.length?`<div class="cols">${weeks.map(w=>`<div><b>${w.containers}</b><i style="height:${w.containers/wmax*100}%"></i><span class="muted">${fd(w.week)}</span></div>`).join('')}</div>`:'<span class="muted">No upcoming arrivals</span>'}</div></div>
+      <div class="card"><h3>ETA against first-seen ETA</h3><div class="pad">${bars(a.eta_vs_original,r=>r.bucket,r=>r.bookings)}</div></div></div>
+    ${dwellCards(dw)}
+    <div class="card"><h3>By shipping line</h3><div class="wrap"><table><thead><tr><th>Line</th><th>Shipments</th><th>Containers</th><th>Average transit (days)</th><th>Average ETA change (days)</th><th>Delayed shipments</th></tr></thead><tbody>
+      ${a.by_line.map(l=>`<tr><td>${esc(l.liner)}</td><td>${l.bookings}</td><td>${l.containers}</td><td>${l.avg_transit_days==null?'n/a':l.avg_transit_days}</td><td>${l.avg_slip_days==null?'n/a':(l.avg_slip_days>0?'+':'')+l.avg_slip_days}</td><td>${l.delayed_bookings?'<span class="tag warn">'+l.delayed_bookings+'</span>':'0'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No data yet</td></tr>'}</tbody></table></div></div>
+    <div class="grid2"><div class="card"><h3>Time waiting at transshipment ports</h3><div class="wrap"><table><thead><tr><th>Port</th><th>Visits</th><th>Average days</th><th>Longest</th></tr></thead><tbody>
+      ${a.hub_dwell.map(h=>`<tr><td>${esc(h.hub)}</td><td>${h.visits}</td><td>${h.avg_days}</td><td>${h.max_days}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">No completed transshipments yet</td></tr>'}</tbody></table></div></div>
+      <div class="card"><h3>Top destinations (containers)</h3><div class="pad">${bars(a.by_pod.slice(0,8),r=>r.pod,r=>r.containers)}</div></div></div>
+    <div class="grid2"><div class="card"><h3>Shipments by status</h3><div class="pad">${bars(a.status,r=>r.status,r=>r.bookings)}</div></div>
+      <div class="card"><h3>Alerts by rule</h3><div class="pad">${a.alerts_by_rule.map(r=>`<div class="hbar"><span>${esc(r.rule.replace(/_/g,' '))}</span><span class="t"><i style="width:${r.total/Math.max(...a.alerts_by_rule.map(x=>x.total))*100}%"></i></span><b>${r.open}/${r.total}</b></div>`).join('')||'<span class="muted">No alerts raised yet</span>'}<p class="muted" style="font-size:12px;margin-bottom:0">open / total</p></div></div></div>`);
+});
+
+/* ---------------- Settings ---------------- */
+const THR=[['plant_dwell_days','Days in plant before dispatch','Alert when cargo sits in the plant longer than this after gate-in'],['plant_to_sail_days','Days from plant dispatch to sailing','Idle time between the plant and the vessel'],
+  ['eta_slip_warn','ETA slip, warning (days)','Warn when the ETA is this many days later than first seen'],['eta_slip_crit','ETA slip, critical (days)',''],
+  ['hub_wait_warn','Wait at transshipment port, warning (days)','Normal waits are 1 to 3 days'],['hub_wait_crit','Wait at transshipment port, critical (days)',''],
+  ['pol_wait_warn','Wait at loading port, warning (days)','Cargo gated in or loaded but the vessel has not sailed'],['pol_wait_crit','Wait at loading port, critical (days)',''],
+  ['pod_wait_warn','Wait at discharge port, warning (days)','Cargo arrived but not yet gated out'],['pod_wait_crit','Wait at discharge port, critical (days)',''],
+  ['deviation_warn_nm','Ship off its route, warning (nm)','Distance from the planned sea-lane route of the current leg'],['deviation_crit_nm','Ship off its route, critical (nm)',''],
+  ['slow_knots','Slow at sea below (knots)','A ship under way slower than this, away from any port'],['slow_hours','Slow at sea for (hours)','... for at least this long. Under 1 knot counts as stopped (critical)'],
+  ['zone_alerts','Watch zone notices (1 = on, 0 = off)','Tell me when a ship enters the Red Sea, Hormuz, Black Sea or the piracy area'],
+  ['penalty_buffer_days','Delivery deadline buffer (days)','Warn when the ETA is this close to the deadline'],['free_time_warn_days','Free time warning (days left)','Warn when free days at the destination are about to end'],
+  ['stale_hours','No fresh data for (hours)','Warn when the vendor or line has gone quiet'],
+  ['arrival_notice_days','Arrival notice starts (days before ETA)','A reminder every day from this many days before arrival until the cargo arrives'],['arrival_alert_hour','Arrival notice sent from (hour, 0 to 23)','The new day\'s notice is created from this local hour, so it reaches you in the morning'],
+  ['arrival_radius_nm','Counts as arrived within (nautical miles)','When the ship\'s own AIS shows it this close to the port, slow or moored, before the line reports it'],
+  ['vessel_dark_hours','Ship silent for (hours)','Warn when a loaded ship has sent no position for this long'],['eta_drift_warn_days','Ship ETA differs from the line, warning (days)','Only when the ship is bound for your discharge port'],
+  ['eta_drift_crit_days','Ship ETA differs from the line, critical (days)',''],['anchored_hours','At anchor for (hours)','Warn when the ship has waited at anchor this long']];
+page(/^#\/settings$/,'settings',async quiet=>{
+  if(quiet)return;
+  const [s,ln,h]=await Promise.all([api('/api/settings'),api('/api/lines'),api('/api/health')]);
+  const ok=(v,yes,no)=>v?`<span class="tag ok">${yes}</span>`:`<span class="tag warn">${no}</span>`;
+  const rowSc=(k,v)=>`<div class="scrow" style="display:grid;grid-template-columns:1fr 110px auto;gap:8px;margin-bottom:6px"><input class="sk" value="${esc(k)}" aria-label="Line name"><input class="sv" value="${esc(v)}" maxlength="5" aria-label="SCAC code"><button type="button" class="btn sm" data-rm>Remove</button></div>`;
+  setView(`<h2 class="pg">Settings</h2><p class="pgsub">Changes are saved to config.json on the server. Passwords and API keys are never shown or stored here; they live in the .env file.</p>
+    <div class="card"><h3>Alert thresholds</h3><div class="pad"><div class="form">${THR.map(([k,l,hint])=>`<div><label for="t_${k}">${l}</label><input id="t_${k}" type="number" min="0" value="${s.thresholds[k]}">${hint?`<span class="sub">${hint}</span>`:''}</div>`).join('')}</div></div></div>
+    <div class="card"><h3>Email</h3><div class="pad"><div class="form"><div><label for="m_mode">Mode</label><select id="m_mode"><option value="dry-run" ${s.email.mode==='dry-run'?'selected':''}>Dry run (save to a folder, send nothing)</option><option value="smtp" ${s.email.mode==='smtp'?'selected':''}>Send for real (SMTP)</option></select></div><div></div>
+      <div><label for="m_to">Send alerts to (one address per line)</label><textarea id="m_to" rows="3">${esc((s.email.to||[]).join('\n'))}</textarea></div>
+      <div><label for="m_crit">Critical alerts also go to</label><textarea id="m_crit" rows="3">${esc((s.email.critical_to||[]).join('\n'))}</textarea></div>
+      <div><label for="m_cc">Copy (CC)</label><textarea id="m_cc" rows="2">${esc((s.email.cc||[]).join('\n'))}</textarea></div>
+      <div><label>Sending account</label><div class="muted" style="padding-top:6px">${esc(s.email.smtp_host||'')} ${s.email.from?'&middot; from '+esc(s.email.from):'&middot; from the login mailbox'}</div><button type="button" class="btn" id="mTest" style="margin-top:8px">Send a test email</button></div></div></div></div>
+    <div class="card"><h3>Map</h3><div class="pad"><label style="display:flex;gap:8px;align-items:center;font-size:14px;font-weight:500;color:var(--ink)"><input type="checkbox" id="mp_red" ${(s.map||{}).avoid_red_sea?'checked':''}> Draw routes round Africa instead of through the Red Sea and Suez</label></div></div>
+    <div class="card"><h3>Shipping lines<span class="r"><button type="button" class="btn sm" id="scAdd">Add line</button></span></h3><div class="pad"><p class="muted" style="margin-top:0">The code (SCAC) tells the vendor which line to ask. Lines the vendor does not support will show as "Not registered yet" on the Add / Import page.</p><div id="scList">${Object.entries(s.scac_map||{}).map(([k,v])=>rowSc(k,v)).join('')}</div></div>
+      <div class="wrap"><table><thead><tr><th>Line in use</th><th>Code</th><th>Shipments</th><th>Registered with vendor</th><th>Fields the line supplies</th></tr></thead><tbody>${ln.lines.map(l=>`<tr><td>${esc(l.liner||'')}</td><td class="mono">${esc(l.scac||'')}</td><td>${l.bookings}</td><td>${l.tracked}</td><td>${l.vendor&&l.vendor.provides?l.vendor.provides.map(k=>`<span class="tag ok">${esc(fname(k))}</span>`).join(''):'<span class="muted">Not known yet</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No shipments yet</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Connections</h3><div class="pad"><div class="kv">
+      <div><span>Tracking vendor</span>${esc(s.provider||'n/a')} ${ok(s.secrets_present.vendor_api_key,'API key set','API key missing')}</div>
+      <div><span>Live ship positions</span>${ok(h.live_vessel_positions,'Available','None in the last 48 hours')}</div>
+      <div><span>Vessel data (Zylalabs)</span>${ok(h.vessel_api&&h.vessel_api.configured,(h.vessel_api&&h.vessel_api.remaining!=null?num(h.vessel_api.remaining)+' of '+h.vessel_api.limit+' calls left':'Key set'),'Key missing')}${h.vessel_api&&h.vessel_api.blocked?'<span class="sub err">Stopped: '+esc(h.vessel_api.blocked)+'</span>':''}</div>
+      <div><span>Email login</span>${ok(s.secrets_present.smtp_login,'Set','Missing')}</div>
+      <div><span>Push updates (webhook)</span>${ok(s.secrets_present.webhook_secret,'Secret set','Off, using polling')}${h.webhook.last?'<span class="sub">Last '+fdt(h.webhook.last.received_at)+'</span>':''}</div>
+      <div><span>Dashboard login</span>${ok(s.secrets_present.dashboard_password,'Password protected','Open (local use only)')}</div></div>
+      <p class="muted" style="margin-bottom:0;font-size:12.5px">To change keys or passwords, edit the .env file on the server and restart. This page never displays them.</p></div></div>
+    <div class="card"><h3>Download your data</h3><div class="pad bar" style="margin:0"><a class="btn" href="/api/export/shipments.csv">Shipments</a><a class="btn" href="/api/export/containers.csv">Containers</a><a class="btn" href="/api/export/events.csv">Events</a><a class="btn" href="/api/export/alerts.csv">Alerts</a><a class="btn" href="/api/export/vessel_positions.csv">Ship positions</a></div></div>
+    <div class="bar"><button class="btn pri" id="saveSet">Save settings</button></div>`);
+  const lines=id=>$('#'+id).value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
+  const bindRm=()=>$$('[data-rm]').forEach(b=>b.onclick=()=>b.closest('.scrow').remove());bindRm();
+  $('#scAdd').onclick=()=>{$('#scList').insertAdjacentHTML('beforeend',rowSc('',''));bindRm()};
+  const collect=()=>{const th={};THR.forEach(([k])=>th[k]=$('#t_'+k).value);const sc={};$$('.scrow').forEach(r=>{const k=$('.sk',r).value.trim(),v=$('.sv',r).value.trim();if(k||v)sc[k]=v});
+    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),cc:lines('m_cc')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
+  $('#saveSet').onclick=async()=>{try{await post('/api/settings',collect());toast('Settings saved','good')}catch(e){toast(e.message,'bad')}};
+  $('#mTest').onclick=async()=>{try{await post('/api/settings',collect())}catch(e){return toast(e.message,'bad')}
+    const mode=$('#m_mode').value,to=lines('m_to').join(', ')||'nobody';
+    confirmBox('Send a test email?',mode==='smtp'?'A real test email will be sent to <b>'+esc(to)+'</b>.':'Dry-run mode: the email is saved to a folder on the server and nothing is sent.',async()=>{const r=await post('/api/testmail');toast(r.result,'good')},'Send test')};
+});
+
+function dwellCards(dw){
+  const d=x=>x==null?'<span class="muted">n/a</span>':x+' days';
+  const now=dw.waiting_now.length?`<table><thead><tr><th>Shipment</th><th>Where</th><th>Since</th><th>Waiting</th><th>Limit</th></tr></thead><tbody>${dw.waiting_now.map(r=>`<tr><td><a href="#/shipments/${r.booking_id}/events">${esc(r.booking_no)}</a><span class="sub">${esc(r.liner)}${r.boxes>1?' &middot; '+r.boxes+' containers':''}</span></td>
+    <td>${esc(r.port)}<span class="sub">${esc({pol:'Loading port',hub:'Transshipment port',pod:'Discharge port'}[r.stage])}</span></td><td>${fdt(r.start)}</td>
+    <td><span class="tag ${r.over?(r.days>=2*dw.limits[r.stage]?'crit':'warn'):'ok'}">${r.days.toFixed(1)} days</span></td><td>${dw.limits[r.stage]} days</td></tr>`).join('')}</tbody></table>`:'<div class="pad"><span class="muted">Nothing is waiting at a port right now.</span></div>';
+  const ports=dw.by_port.length?`<table><thead><tr><th>Port</th><th>Stage</th><th>Visits</th><th>Average (finished)</th><th>Longest</th><th>Over limit</th></tr></thead><tbody>${dw.by_port.map(p=>`<tr><td>${esc(p.port)}</td><td>${esc(p.stage_name)}</td><td>${p.visits}${p.ongoing?' <span class="tag acc">'+p.ongoing+' now</span>':''}</td><td>${d(p.avg_days)}</td><td>${d(p.longest_days)}</td><td>${p.over_limit?'<span class="tag warn">'+p.over_limit+'</span>':'0'}</td></tr>`).join('')}</tbody></table>`:'<div class="pad"><span class="muted">No port stays yet.</span></div>';
+  const lines=dw.by_line.length?`<table><thead><tr><th>Line</th><th>Stage</th><th>Visits</th><th>Average (finished)</th><th>Longest</th></tr></thead><tbody>${dw.by_line.map(p=>`<tr><td>${esc(p.liner)}</td><td>${esc(p.stage_name)}</td><td>${p.visits}</td><td>${d(p.avg_days)}</td><td>${d(p.longest_days)}</td></tr>`).join('')}</tbody></table>`:'';
+  return `<div class="card"><h3>Waiting at a port now<span class="r muted" style="font-size:12.5px">cargo that has not moved on</span></h3><div class="wrap">${now}</div></div>
+    <div class="card"><h3>Time cargo sits at each port<span class="r muted" style="font-size:12.5px">${esc(dw.note)}</span></h3><div class="wrap">${ports}</div></div>
+    ${lines?`<div class="card"><h3>Time at each stage, by shipping line</h3><div class="wrap">${lines}</div></div>`:''}`;
+}

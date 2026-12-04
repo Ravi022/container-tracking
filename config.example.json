@@ -1,0 +1,86 @@
+{
+  "provider": "terminal49",
+  "db_path": "data/tracker.db",
+  "thresholds": {
+    "plant_dwell_days": 7,
+    "plant_to_sail_days": 10,
+    "eta_slip_warn": 2,
+    "eta_slip_crit": 5,
+    "hub_wait_warn": 3,
+    "hub_wait_crit": 6,
+    "stale_hours": 24,
+    "penalty_buffer_days": 3,
+    "free_time_warn_days": 2
+  },
+  "email": {
+    "mode": "dry-run",
+    "smtp_host": "smtp.office365.com",
+    "smtp_port": 587,
+    "use_starttls": true,
+    "username_env": "SMTP_USER",
+    "password_env": "SMTP_PASSWORD",
+    "from": "container-alerts@your-company.com",
+    "to": [
+      "ceo@your-company.com"
+    ],
+    "cc": [],
+    "critical_to": []
+  },
+  "map": {
+    "avoid_red_sea": false,
+    "max_position_age_h": 48
+  },
+  "scac_map": {
+    "MAERSK": "MAEU",
+    "ONE": "ONEY",
+    "CMA CGM": "CMDU",
+    "MSC": "MSCU",
+    "HAPAG-LLOYD": "HLCU",
+    "WAN HAI": "WHLC",
+    "PIL": "PCIU",
+    "COSCO": "COSU",
+    "EVERGREEN": "EGLV",
+    "ESL": "ESPU"
+  },
+  "providers": {
+    "terminal49": {
+      "api_key_env": "TERMINAL49_API_KEY",
+      "base_url": "https://api.terminal49.com/v2"
+    }
+  },
+  "zylalabs": {
+    "min_gap_minutes": 360,
+    "reserve_calls": 25
+  },
+  "watch_zones": {
+    "Red Sea and Gulf of Aden": [
+      11.0,
+      32.0,
+      30.0,
+      53.0,
+      "Security risk and war-risk insurance; many lines divert round the Cape."
+    ],
+    "Strait of Hormuz and Gulf of Oman": [
+      23.5,
+      54.0,
+      27.5,
+      60.0,
+      "Regional tension; delays and insurance surcharges are possible."
+    ],
+    "Black Sea": [
+      40.5,
+      27.5,
+      47.5,
+      42.0,
+      "War-risk area."
+    ],
+    "Somali coast and Indian Ocean piracy area": [
+      -2.0,
+      44.0,
+      12.0,
+      65.0,
+      "Piracy risk; ships often sail armed guards or change route."
+    ]
+  },
+  "public_url": ""
+}

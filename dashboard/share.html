@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="origin">
+<title>Shipment status</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f3f4f8;--card:#fff;--ink:#12182b;--muted:#5d6580;--line:#e3e6ee;--acc:#1f4fd8;--ok:#0e8f6a;--warn:#bd7300}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1424;--card:#171e33;--ink:#e8ebf5;--muted:#9aa3c0;--line:#2a3352;--acc:#6f93ff;--ok:#38c79a;--warn:#e0a13a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:24px 16px 48px}
+h1{font:700 28px "Barlow Semi Condensed",system-ui,sans-serif;margin:0 0 2px}
+.sub{color:var(--muted);font-size:13.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.sum div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.sum b{display:block;font:700 24px "Barlow Semi Condensed",system-ui,sans-serif}.sum span{color:var(--muted);font-size:12.5px}
+.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.no{font:700 20px "Barlow Semi Condensed",system-ui,sans-serif}
+.pill{display:inline-block;border-radius:999px;padding:2px 11px;font-size:12.5px;font-weight:600;background:#e8eefc;color:var(--acc)}
+.pill.ok{background:#dcf5ec;color:var(--ok)}.pill.warn{background:#fdf0d8;color:var(--warn)}
+.eta{margin:10px 0 2px;font:700 26px "Barlow Semi Condensed",system-ui,sans-serif}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 18px;margin:12px 0}
+.facts span{display:block;color:var(--muted);font-size:12.5px}
+.steps{display:flex;gap:0;margin:16px 0 4px;overflow-x:auto}
+.step{flex:1;min-width:110px;text-align:center;position:relative;padding-top:18px;font-size:13px}
+.step:before{content:"";position:absolute;top:6px;left:0;right:0;height:3px;background:var(--line)}
+.step.done:before{background:var(--acc)}.step:first-child:before{left:50%}.step:last-child:before{right:50%}
+.step i{position:absolute;top:0;left:50%;margin-left:-7px;width:14px;height:14px;border-radius:50%;background:var(--card);border:3px solid var(--line)}
+.step.done i{background:var(--acc);border-color:var(--acc)}
+.step .d{color:var(--muted);font-size:12px}
+.map{height:300px;border-radius:10px;margin-top:12px;border:1px solid var(--line)}
+details{margin-top:10px;color:var(--muted)}summary{cursor:pointer}details p{margin:6px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--ink)}
+.err{text-align:center;margin:80px auto;max-width:420px}.err h1{margin-bottom:8px}
+.foot{color:var(--muted);font-size:12.5px;text-align:center;margin-top:28px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="sub">Loading…</p></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const day=t=>{if(!t)return 'to be confirmed';const d=new Date(t);return isNaN(d)?'to be confirmed':d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear()};
+const when=t=>{if(!t)return '';const d=new Date(t);return isNaN(d)?'':day(t)+', '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const FRIENDLY={'Mid Sea':'At sea','Transshipment':'At a transfer port','At POL':'At the loading port','At POD':'Arrived','Delivered':'Delivered','At plant':'Being prepared','Plant to port':'On the way to the port','By Rail':'On the way to the port'};
+function pill(st){const t=FRIENDLY[st]||st;return `<span class="pill ${/Arrived|Delivered/.test(t)?'ok':''}">${esc(t)}</span>`}
+function card(s,i,show){
+  const steps=s.stops.length?`<div class="steps">${s.stops.map(p=>`<div class="step ${p.planned?'':'done'}"><i></i><b>${esc(p.name)}</b><div class="d">${p.planned?'expected ':''}${esc(day(p.date))}</div></div>`).join('')}</div>`:'';
+  const pos=s.position?`<div class="sub">Ship last seen ${s.position.age_h<1?'less than an hour':Math.round(s.position.age_h)+' hours'} ago.</div>`:'';
+  return `<div class="card"><div class="head"><span class="no">${esc(s.booking_no)}</span>${pill(s.status)}</div>
+    <div class="sub">${esc(s.pol||'')} &rarr; ${esc(s.pod||'')}${s.liner?' &middot; '+esc(s.liner):''}</div>
+    <div class="eta">${s.status==='Delivered'||s.status==='At POD'?'Arrived':'Expected arrival: '+esc(day(s.eta))}</div>${pos}
+    ${steps}
+    <div class="facts"><div><span>Vessel</span>${esc(s.vessel||'To be confirmed')}${s.voyage?' &middot; voyage '+esc(s.voyage):''}</div>
+      <div><span>Containers</span>${s.n_containers}</div>${s.bl_no?`<div><span>B/L number</span>${esc(s.bl_no)}</div>`:''}${s.sailed?`<div><span>Sailed</span>${esc(day(s.sailed))}</div>`:''}</div>
+    ${s.containers.length?`<details><summary>Container numbers</summary><p>${s.containers.map(esc).join('<br>')}</p></details>`:''}
+    ${show&&(s.position||s.stops.some(p=>p.lat!=null))?`<div class="map" id="m${i}"></div>`:''}</div>`;
+}
+function drawMap(s,i){
+  const el=document.getElementById('m'+i);if(!el||typeof L==='undefined')return;
+  const m=L.map(el,{scrollWheelZoom:false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:8,attribution:'&copy; OpenStreetMap'}).addTo(m);
+  const pts=[];
+  s.stops.forEach(p=>{if(p.lat==null)return;pts.push([p.lat,p.lon]);L.circleMarker([p.lat,p.lon],{radius:6,color:'#1f4fd8',weight:3,fillColor:p.planned?'#fff':'#1f4fd8',fillOpacity:1}).addTo(m).bindTooltip(p.name)});
+  if(pts.length>1)L.polyline(pts,{color:'#1f4fd8',weight:2,dashArray:'6 6',opacity:.6}).addTo(m);
+  if(s.position){const p=[s.position.lat,s.position.lon];pts.push(p);L.marker(p,{icon:L.divIcon({className:'',html:'<div style="font-size:26px;line-height:26px">&#128674;</div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(m).bindTooltip(s.vessel||'Vessel')}
+  if(pts.length)m.fitBounds(pts,{padding:[30,30],maxZoom:6});else m.setView([20,70],3);
+}
+async function main(){
+  const token=decodeURIComponent(location.pathname.replace(/^\/s\//,'').split('/')[0]);
+  let r;try{r=await fetch('/api/share/'+encodeURIComponent(token),{cache:'no-store'})}catch(e){r=null}
+  if(!r||!r.ok){const m=r&&r.status===429?'Too many attempts. Please try again in a minute.':'This link is not valid or has expired. Please ask for a new one.';
+    $('#app').innerHTML=`<div class="err"><h1>Link not available</h1><p class="sub">${esc(m)}</p></div>`;return}
+  const d=await r.json(),sm=d.summary;document.title=d.title+' - shipment status';
+  $('#app').innerHTML=`<h1>${esc(d.title)}</h1><div class="sub">Updated ${esc(when(d.generated))}${d.expires_at?' &middot; this link works until '+esc(day(d.expires_at)):''}</div>
+    ${d.kind==='group'?`<div class="sum"><div><b>${sm.shipments}</b><span>Shipments</span></div><div><b>${sm.containers}</b><span>Containers</span></div><div><b>${sm.at_sea}</b><span>At sea</span></div><div><b>${sm.arrived}</b><span>Arrived</span></div>
+      <div><b style="font-size:17px">${esc(day(sm.first_eta))}${sm.last_eta&&sm.last_eta.slice(0,10)!==(sm.first_eta||'').slice(0,10)?' to '+esc(day(sm.last_eta)):''}</b><span>Expected arrivals</span></div></div>`:''}
+    ${d.shipments.map((s,i)=>card(s,i,d.show_map)).join('')||'<div class="card sub">No shipments in this group at the moment.</div>'}
+    <div class="foot">Dates are estimates and can change. This page is read-only.</div>`;
+  if(d.show_map)d.shipments.forEach(drawMap);
+}
+main();
+</script>
+</body>
+</html>

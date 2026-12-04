@@ -1,0 +1,203 @@
+"use strict";
+/* Pages: Overview, Shipments, Shipment detail. */
+
+const who=()=>localStorage.getItem('who')||'';
+function ackDialog(a,after){
+  modal('Acknowledge alert',`<p style="margin-top:0"><b>${esc(a.title)}</b></p><div class="form"><div><label for="ab">Your name</label><input id="ab" value="${esc(who())}"></div><div class="full"><label for="an">Note (what you did or will do)</label><textarea id="an" rows="3"></textarea></div></div>
+    <p class="muted" style="font-size:12px">Acknowledged alerts stay on record but stop counting as needing attention. If the problem gets worse a new alert is raised.</p>`,
+    {ok:'Acknowledge',onOk:async v=>{const by=$('#ab',v).value.trim();localStorage.setItem('who',by);await post('/api/alerts/'+a.id+'/ack',{by,note:$('#an',v).value});toast('Acknowledged','good');after()}});
+}
+function alertCard(a,after,showShipment){
+  const acked=!!a.ack_at;
+  return `<div class="issue ${a.severity} ${acked?'acked':''}"><div class="body"><b>${esc(a.title)}</b>
+    ${showShipment?`<span class="sub"><a href="#/shipments/${a.booking_id}">${esc(a.booking_no)}</a> &middot; ${esc(a.pod||'')} &middot; ${esc(a.liner||'')}</span>`:''}
+    <span>${esc(a.detail||'')}</span><br><span>Next step: ${esc(a.action||'')}</span>
+    ${a.exposure?`<br><b style="color:var(--crit)">Penalty exposure ${num(a.exposure)}</b>`:''}
+    ${acked?`<span class="sub">Acknowledged by ${esc(a.ack_by||'someone')} ${ago(a.ack_at)}${a.ack_note?': '+esc(a.ack_note):''}</span>`:''}
+    ${a.status==='resolved'?`<span class="sub">Resolved ${fdt(a.resolved_at)}</span>`:''}</div>
+    ${a.status!=='resolved'?(acked?`<button class="btn sm" data-unack="${a.id}">Undo</button>`:`<button class="btn sm" data-ack="${a.id}">Acknowledge</button>`):''}</div>`;
+}
+function bindAlerts(list,after){
+  $$('[data-ack]').forEach(b=>b.onclick=()=>ackDialog(list.find(a=>a.id==b.dataset.ack),after));
+  $$('[data-unack]').forEach(b=>b.onclick=async()=>{await post('/api/alerts/'+b.dataset.unack+'/unack');after()});
+}
+
+/* ---------------- Overview ---------------- */
+page(/^#\/?$/,'overview',async quiet=>{
+  const [sum,bk,al,mp]=await Promise.all([api('/api/summary'),api('/api/bookings'),api('/api/alerts'),api('/api/map')]);
+  const open=bk.filter(b=>!b.closed),cnt=b=>b.n_containers||b.known_containers||1;
+  const by=s=>open.filter(b=>b.status===s).reduce((n,b)=>n+cnt(b),0);
+  const need=al.filter(a=>!a.ack_at);
+  const t=(l,v,s,k,href)=>`<a href="${href}" style="text-decoration:none;color:inherit"><div class="tile" style="--k:${k}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></a>`;
+  const soon=open.filter(b=>b.eta_pod&&b.status!=='Delivered').sort((a,b)=>a.eta_pod<b.eta_pod?-1:1).slice(0,8);
+  const stats=['Mid Sea','Transshipment','At POD','By Rail','At POL','At plant','Delivered'].map(s=>[s,open.filter(b=>b.status===s).reduce((n,b)=>n+cnt(b),0)]).filter(x=>x[1]);
+  const max=Math.max(1,...stats.map(x=>x[1]));
+  setView(`<h2 class="pg">Overview</h2><p class="pgsub">Every open shipment at a glance.</p>
+    <div class="tiles">${t('Open shipments',open.length,open.reduce((n,b)=>n+cnt(b),0)+' containers','var(--accent)','#/shipments')+
+      t('At sea',by('Mid Sea'),'containers','var(--accent)','#/shipments')+t('At transshipment port',by('Transshipment'),'containers','var(--warn)','#/shipments')+
+      t('At destination',by('At POD'),'containers','var(--ok)','#/shipments')+
+      t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts')+
+      t('Penalty exposure',num(sum.penalty_exposure),'from deadlines you entered','var(--crit)','#/alerts')}</div>
+    <div class="card"><h3>Live map<span class="r"><a href="#/map">Open full map</a></span></h3><div class="mapbox" id="ovmap"></div><div class="mapnote">${mapLegend(mp.bookings.some(b=>b.position&&b.position.source==='estimated'))}</div></div>
+    <div class="grid2">
+      <div class="card"><h3>Needs attention<span class="r"><a href="#/alerts">All alerts</a></span></h3><div class="pad">${need.length?need.slice(0,6).map(a=>alertCard(a,null,true)).join(''):'<div class="empty">Nothing needs attention. Everything tracked is on plan.</div>'}</div></div>
+      <div class="card"><h3>Arriving next<span class="r"><a href="#/shipments">All shipments</a></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Destination</th><th>ETA</th><th>In</th></tr></thead><tbody>
+        ${soon.map(b=>{const d=daysTo(b.eta_pod);return `<tr class="click" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${esc(b.liner||'')}</span></td><td>${esc(b.pod||'')}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td><td>${d==null?'':d<0?'<span class="tag crit">'+(-d)+'d late</span>':d+' days'}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">No shipments yet. <a href="#/add">Add one</a></td></tr>'}</tbody></table></div></div>
+    </div>
+    <div class="card"><h3>Containers by status</h3><div class="pad">${stats.map(([s,n])=>`<div class="hbar"><span>${esc(s)}</span><span class="t"><i style="width:${n/max*100}%"></i></span><b>${n}</b></div>`).join('')||'<span class="muted">No data yet</span>'}</div></div>`);
+  $$('[data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go);
+  bindAlerts(al,()=>route(true));
+  drawMap($('#ovmap'),mp.bookings,{keep:true});
+});
+
+/* ---------------- Shipments list ---------------- */
+const SH={sort:'eta_pod',dir:1,status:'all',line:'all',closed:false,q:''};
+page(/^#\/shipments$/,'shipments',async quiet=>{
+  const [bk,cn]=await Promise.all([api('/api/bookings'),api('/api/containers')]);
+  if(Q.q!==undefined&&!quiet){SH.q=Q.q}
+  const boxes={};cn.forEach(c=>{boxes[c.booking_id]=(boxes[c.booking_id]||'')+' '+c.container_no});
+  const statuses=[...new Set(bk.map(b=>b.status||'Not started'))],lines=[...new Set(bk.map(b=>b.liner).filter(Boolean))];
+  const draw=()=>{
+    const q=SH.q.toLowerCase();
+    let rows=bk.filter(b=>(SH.closed||!b.closed)&&(SH.status==='all'||(b.status||'Not started')===SH.status)&&(SH.line==='all'||b.liner===SH.line)&&
+      (!q||[b.booking_no,b.bl_no,b.liner,b.pod,b.pol,b.vessel,b.buyer,b.hub,boxes[b.id]].join(' ').toLowerCase().includes(q)));
+    const k=SH.sort,val=b=>k==='slip'?slip(b):k==='alerts'?b.open_alerts:b[k];
+    rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
+    const th=(key,label)=>`<th class="sortable" data-sort="${key}">${label}${SH.sort===key?(SH.dir>0?' &#9650;':' &#9660;'):''}</th>`;
+    $('#shbody').innerHTML=rows.map(b=>`<tr class="click ${b.closed?'closed':''}" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${b.bl_no?'B/L '+esc(b.bl_no)+' · ':''}${b.n_containers||b.known_containers||1} containers${b.buyer?' · '+esc(b.buyer):''}</span></td>
+      <td>${esc(b.pol||'?')} &rarr; ${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
+      <td>${esc(b.liner||'')}<span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')}</span></td>
+      <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':b.status||'Not started')}</span>${!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
+      <td>${fd(b.etd_pol)}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td>
+      <td>${b.open_alerts?`<span class="tag ${health(b)}">${b.open_alerts}</span>`:'<span class="muted">None</span>'}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No shipments match. <a href="#/add">Add or import shipments</a></td></tr>';
+    $('#shcount').textContent=rows.length+' of '+bk.length+' shipments';
+    $('#shhead').innerHTML='<tr>'+th('booking_no','Shipment')+th('pod','Route')+th('liner','Line / vessel')+th('status','Status')+th('etd_pol','Sailed')+th('eta_pod','ETA')+th('alerts','Alerts')+'</tr>';
+    $$('[data-sort]').forEach(h=>h.onclick=()=>{SH.dir=SH.sort===h.dataset.sort?-SH.dir:1;SH.sort=h.dataset.sort;draw()});
+    $$('#shbody [data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go);
+  };
+  setView(`<h2 class="pg">Shipments</h2><p class="pgsub" id="shcount"></p>
+    <div class="bar"><input type="search" id="shq" placeholder="Filter by booking, B/L, container, line, port, buyer" value="${esc(SH.q)}" style="flex:1;min-width:220px;max-width:420px">
+      <select id="shline" aria-label="Shipping line"><option value="all">All lines</option>${lines.map(l=>`<option ${SH.line===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
+      <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="shclosed" ${SH.closed?'checked':''}> Show stopped</label>
+      <span class="grow"></span><a class="btn" href="/api/export/shipments.csv">Export CSV</a><a class="btn pri" href="#/add">Add shipment</a></div>
+    <div class="bar">${['all',...statuses].map(s=>`<button class="chip ${SH.status===s?'on':''}" data-st="${esc(s)}">${s==='all'?'All':esc(s)}</button>`).join('')}</div>
+    <div class="card"><div class="wrap"><table><thead id="shhead"></thead><tbody id="shbody"></tbody></table></div></div>`);
+  $('#shq').oninput=e=>{SH.q=e.target.value;draw()};
+  $('#shline').onchange=e=>{SH.line=e.target.value;draw()};
+  $('#shclosed').onchange=e=>{SH.closed=e.target.checked;draw()};
+  $$('[data-st]').forEach(c=>c.onclick=()=>{SH.status=c.dataset.st;$$('[data-st]').forEach(x=>x.classList.toggle('on',x===c));draw()});
+  draw();
+});
+
+/* ---------------- Shipment detail ---------------- */
+const TABS=[['overview','Overview'],['containers','Containers'],['events','Events'],['map','Map'],['vessel','Vessel'],['alerts','Alerts & notes'],['vendor','Vendor data']];
+const dateVal=s=>s?String(s).slice(0,10):'';
+function editDialog(b,after){
+  const f=(id,label,val,type='text',full)=>`<div class="${full?'full':''}"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val==null?'':val)}"></div>`;
+  modal('Edit shipment '+b.booking_no,`<div class="form">${f('e_bl_no','B/L number',b.bl_no)}${f('e_buyer','Buyer',b.buyer)}${f('e_group_name','Group / order (to share several shipments together)',b.group_name)}${f('e_pol','Port of loading',b.pol)}${f('e_pod','Destination',b.pod)}
+    ${f('e_n_containers','Number of containers',b.n_containers,'number')}${f('e_free_days','Free days at destination',b.free_days,'number')}
+    ${f('e_latest_delivery','Latest delivery date',dateVal(b.latest_delivery),'date')}${f('e_penalty_per_day','Penalty per day late',b.penalty_per_day,'number')}
+    ${f('e_plant_gate_in','Gate-in at plant',dateVal(b.plant_gate_in),'date')}${f('e_plant_dispatch','Dispatch from plant',dateVal(b.plant_dispatch),'date')}
+    ${f('e_remark1','Remark 1',b.remark1,'text',1)}${f('e_remark2','Remark 2',b.remark2,'text',1)}</div>`,
+    {onOk:async v=>{const d={};['bl_no','buyer','group_name','pol','pod','n_containers','free_days','latest_delivery','penalty_per_day','plant_gate_in','plant_dispatch','remark1','remark2'].forEach(k=>d[k]=$('#e_'+k,v).value);
+      await post('/api/bookings/'+b.id+'/update',d);toast('Saved','good');after()}});
+}
+page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
+  tab=tab||'overview';
+  const d=await api('/api/bookings/'+id),b=d.booking,m=d.map;
+  const open=d.alerts.filter(a=>a.status!=='resolved'&&!a.ack_at);
+  const reload=()=>route(true);
+  const head=`<div class="bar" style="margin-bottom:4px"><a href="#/shipments">&larr; Shipments</a></div>
+    <div class="bar"><h2 class="pg mono" style="font-family:var(--display);margin:0">${esc(b.booking_no)}</h2>
+      <span class="pill ${b.closed?'':statusClass(b.status)}">${esc(b.closed?'Tracking stopped':b.status||'Not started')}</span>${slipTag(b)}<span class="grow"></span>
+      ${d.line&&d.line.tracking_url?`<a class="btn" href="${esc(d.line.tracking_url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(d.line.name||'line')} site</a>`:''}
+      <button class="btn" id="bSync">Refresh this shipment</button><button class="btn" id="bShare">Share</button><button class="btn" id="bEdit">Edit</button>
+      <button class="btn" id="bTrack">${b.closed?'Resume tracking':'Stop tracking'}</button><button class="btn bad" id="bDel">Delete</button></div>
+    <div class="subrow"><p class="pgsub">${esc(b.pol||'Origin not known yet')} &rarr; ${esc(b.pod||'Destination not known yet')} &middot; ${esc(b.liner||'')} &middot; ${Math.max(d.containers.length,b.n_containers||0)||1} containers${b.buyer?' &middot; '+esc(b.buyer):''}</p>${etaPanel(d.eta_panel)}</div>
+    <div class="tabs">${TABS.map(([k,l])=>`<a href="#/shipments/${id}/${k}" class="${tab===k?'on':''}">${l}${k==='alerts'&&open.length?` (${open.length})`:''}</a>`).join('')}</div>`;
+  let body='';
+  if(tab==='overview')body=detOverview(d,open);
+  else if(tab==='containers')body=detContainers(d);
+  else if(tab==='events')body=detEvents(d);
+  else if(tab==='map')body=`<div class="card"><div class="mapbox tall" id="dmap"></div><div class="mapnote">${mapLegend(m&&m.position&&m.position.source==='estimated')}</div></div>`;
+  else if(tab==='vessel')body=detVessel(d);
+  else if(tab==='alerts')body=detAlerts(d);
+  else body=detVendor(d);
+  setView(head+body);
+  $('#bSync').onclick=()=>runSync(+id);
+  $('#bEdit').onclick=()=>editDialog(b,reload);
+  $('#bShare').onclick=()=>shareDialog({kind:'booking',booking_id:id,title:'shipment '+b.booking_no},reload);
+  $('#bTrack').onclick=()=>{const go=async()=>{await post('/api/bookings/'+id+'/track',{action:b.closed?'resume':'stop'});toast(b.closed?'Tracking resumed':'Tracking stopped','good');reload()};
+    b.closed?go():confirmBox('Stop tracking?','The vendor stops tracking this shipment (so it stops counting against your plan) and it is hidden from the main lists. You can resume later.',go,'Stop tracking')};
+  $('#bDel').onclick=()=>confirmBox('Delete this shipment?','This removes <b>'+esc(b.booking_no)+'</b> and all its events, alerts and notes from this system. It does not cancel tracking at the vendor. This cannot be undone.',async()=>{await post('/api/bookings/'+id+'/delete');toast('Deleted','good');location.hash='#/shipments'},'Delete');
+  if(tab==='map')drawMap($('#dmap'),[m],{onOpen:false,key:'s'+id});
+  if(tab==='alerts'){bindAlerts(d.alerts,reload);const nf=$('#noteForm');if(nf)nf.onsubmit=async e=>{e.preventDefault();await post('/api/bookings/'+id+'/notes',{text:$('#noteText').value,author:who()});toast('Note added','good');reload()}}
+  if(tab==='vessel')bindVessel(d,reload);
+  if(tab==='overview')bindAlerts(d.alerts,reload);
+  if(tab==='events'){const upd=()=>{const c=$('#evc').value,p=$('#evp').checked;$$('#evbody tr').forEach(r=>r.hidden=(c!=='all'&&r.dataset.c!==c)||(!p&&r.dataset.p==='1'))};$('#evc').onchange=upd;$('#evp').onchange=upd;upd()}
+});
+function detOverview(d,open){
+  const b=d.booking,m=d.map,p=m&&m.position,dl=daysTo(b.eta_pod),c=slip(b);
+  const stops=(m&&m.stops)||[],legs=(m&&m.legs)||[];
+  const stepper=stops.length>1?`<div class="steps">${stops.map((s,i)=>{const leg=legs[i];let pct=0;if(leg){pct=leg.done?100:(p&&p.leg&&leg===legs.find(l=>!l.done)?Math.round((p.progress||0)*100):0)}
+    return `<div class="step ${s.planned?'plan':''}"><div class="dot"></div><b>${esc(s.name)}</b><span class="sub">${i===0?'Loading port':i===stops.length-1?'Destination':'Transshipment'}</span><span class="sub">${s.planned?'expected ':''}${fd(s.first)}</span></div>`+
+      (leg?`<div class="leg">${num(leg.nm)} nm<i><s style="width:${pct}%"></s></i>${leg.done?'done':pct?pct+'%':'to come'}</div>`:'')}).join('')}</div>`:'<span class="muted">Not enough events yet to draw the journey.</span>';
+  const g=[];d.events.forEach(e=>{const k=e.type+'|'+e.location+'|'+e.planned,x=g.find(y=>y.k===k);if(x){x.n++;x.ts.push(e.ts)}else g.push({k,e,n:1,ts:[e.ts]})});
+  g.sort((a,b)=>a.ts[0]<b.ts[0]?-1:1);const last=g.map((x,i)=>x.e.planned?-1:i).reduce((a,b)=>Math.max(a,b),-1);
+  return `${open.length?open.map(a=>alertCard(a,null,false)).join(''):''}
+    ${bestEtaBox(d.best_eta,b)}
+    <div class="tiles"><div class="tile"><div class="l">First seen ETA</div><div class="v">${fd(b.eta_pod_original)}</div><div class="s">when tracking started</div></div>
+      <div class="tile"><div class="l">Current ETA</div><div class="v">${fd(b.eta_pod)}</div><div class="s">${dl==null?'':dl<0?(-dl)+' days past':'in '+dl+' days'}</div></div>
+      <div class="tile" style="--k:${c>=2?'var(--warn)':'var(--ok)'}"><div class="l">Change</div><div class="v">${c==null?'n/a':c>0?'+'+c+'d':c<0?c+'d':'None'}</div><div class="s">against first seen ETA</div></div>
+      <div class="tile"><div class="l">Sailed</div><div class="v">${fd(b.etd_pol)}</div><div class="s">${b.vessel?esc(b.vessel):''}</div></div></div>
+    <div class="card"><h3>Journey</h3><div class="pad">${stepper}</div></div>
+    <div class="grid2"><div class="card"><h3>Shipment</h3><div class="pad"><div class="kv">
+      <div><span>Booking number</span><span class="mono" style="color:var(--ink)">${esc(b.booking_no)}</span></div><div><span>B/L number</span>${esc(b.bl_no||(d.shipment||{}).bill_of_lading_number||'n/a')}</div>
+      <div><span>Shipping line</span>${esc(b.liner||'')} <span class="muted">${esc(b.scac||'')}</span></div><div><span>Current vessel</span>${esc(b.vessel||'n/a')} ${esc(b.voyage||'')}</div>
+      <div><span>Vessel IMO</span>${esc(b.vessel_imo||'n/a')}</div><div><span>Transshipment</span>${esc(b.hub||'None seen')}</div>
+      <div><span>Last event</span>${fdt(b.last_event_ts)}</div><div><span>Last vendor update</span>${fdt(b.last_sync)}</div>
+      <div><span>Shipping line checked</span>${fdt(b.line_checked_at)}</div><div><span>Buyer</span>${esc(b.buyer||'n/a')}</div>
+      <div><span>Latest delivery date</span>${b.latest_delivery?fdy(b.latest_delivery):'n/a'}</div><div><span>Penalty per day</span>${b.penalty_per_day?num(b.penalty_per_day):'n/a'}</div>
+      <div><span>Free days</span>${b.free_days||'n/a'}</div><div><span>Plant gate-in / dispatch</span>${fd(b.plant_gate_in)} / ${fd(b.plant_dispatch)}</div></div>
+      ${b.remark1||b.remark2?`<p style="margin-bottom:0"><span class="muted">Remarks:</span> ${esc(b.remark1||'')} ${esc(b.remark2||'')}</p>`:''}</div></div>
+    <div class="card"><h3>Where is it now<span class="r"><a href="#/shipments/${b.id}/map">Show on map</a></span></h3><div class="pad">${p?`<div class="kv"><div><span>Position</span>${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}</div><div><span>Source</span>${p.source==='ais'?`<span class="tag ok">${esc(srcName(p.src))}</span> <span class="muted">${ageTxt(p.age_h)} old</span>`:'<span class="tag warn">Estimated</span>'}</div>
+      ${p.leg?`<div><span>Leg</span>${esc(p.leg)}</div>`:''}${p.nm_left?`<div><span>Distance to go</span>about ${num(p.nm_left)} nm</div>`:''}${p.speed!=null?`<div><span>${p.source==='ais'?'Speed':'Average speed needed'}</span>${p.speed} knots</div>`:''}
+      ${p.source==='ais'?`${p.navstat_name?`<div><span>Status</span>${esc(p.navstat_name)}</div>`:''}${p.zone?`<div><span>Sea area</span>${esc(p.zone)}</div>`:''}${p.destination?`<div><span>Heading for</span>${esc(p.destination)}</div>`:''}${p.eta_predicted||p.eta_ais?`<div><span>Ship's ETA</span>${fdt(p.eta_predicted||p.eta_ais)}</div>`:''}<div><span>More</span><a href="#/shipments/${b.id}/vessel">Vessel tab</a></div>`:''}</div>`:(m&&m.vessel_live?`<div class="kv"><div><span>Last heard</span><span class="tag crit">${ageTxt(m.vessel_live.age_h)} ago</span></div><div><span>Position then</span>${m.vessel_live.lat.toFixed(2)}, ${m.vessel_live.lon.toFixed(2)}</div><div><span>More</span><a href="#/shipments/${b.id}/vessel">Vessel tab</a></div></div>`:'<span class="muted">Not at sea at the moment.</span>')}
+      <h4 style="margin:16px 0 8px;font:600 13px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Journey log</h4>
+      <ul class="tl">${g.map((x,i)=>`<li class="${x.e.planned?'fut':i===last?'now':''}"><b>${esc(evLabel(x.e))}</b><small>${esc(x.e.location)}${x.e.vessel?' · '+esc(x.e.vessel)+' '+esc(x.e.voyage):''} · ${x.e.planned?'expected ':''}${fdt(x.ts.slice().sort()[0])}${x.n>1?' · '+x.n+' containers':''}</small></li>`).join('')}</ul></div></div></div>`;
+}
+function detContainers(d){
+  const last={};d.events.filter(e=>!e.planned).forEach(e=>{if(!last[e.container_no]||e.ts>last[e.container_no].ts)last[e.container_no]=e});
+  return `<div class="card"><div class="wrap"><table><thead><tr><th>Container</th><th>Type</th><th>Status</th><th>Last event</th><th>Holds, fees, pickup</th><th>Weight / seal</th></tr></thead><tbody>
+    ${d.containers.map(c=>{const e=last[c.container_no];return `<tr><td><span class="mono">${esc(c.container_no)}</span></td><td>${esc((c.size||'')+' '+(c.ctype||''))}</td><td>${esc(CSTATUS[c.status]||c.status||'n/a')}</td>
+      <td>${e?esc(evLabel(e))+'<span class="sub">'+esc(e.location)+' · '+fdt(e.ts)+'</span>':'<span class="muted">None yet</span>'}</td>
+      <td>${c.holds.length?'<span class="tag crit">Hold: '+esc(c.holds.join(', '))+'</span> ':''}${c.fees.length?'<span class="tag warn">Fees due</span> ':''}${c.pickup_lfd?'Last free day '+fd(c.pickup_lfd):c.available?'<span class="tag ok">Ready for pickup</span>':'<span class="muted">Not at destination yet</span>'}</td>
+      <td>${c.weight_kg?num(c.weight_kg)+' kg':'<span class="muted">n/a</span>'}${c.seal?'<span class="sub">Seal '+esc(c.seal)+'</span>':''}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Container numbers appear once the line reports them.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Everything the vendor knows, per container</h3><div class="pad">${d.containers.map(c=>`<details><summary class="mono">${esc(c.container_no)}</summary><div class="fld">${Object.entries(c.vendor_fields||{}).map(([k,v])=>`<span>${esc(fname(k))}</span><b style="font-weight:500">${esc(typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v)?fdt(v):v)}</b>`).join('')||'<span>No extra data yet</span>'}</div></details>`).join('')||'<span class="muted">None yet</span>'}</div></div>`;
+}
+function detEvents(d){
+  const evs=d.events.slice().sort((a,b)=>(a.ts_utc||a.ts)<(b.ts_utc||b.ts)?-1:1);
+  return `<div class="bar"><select id="evc" aria-label="Container"><option value="all">All containers</option>${d.containers.map(c=>`<option>${esc(c.container_no)}</option>`).join('')}</select>
+    <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="evp" checked> Include expected events</label><span class="grow"></span><a class="btn" href="/api/export/events.csv">Export all events CSV</a></div>
+    <div class="card"><div class="wrap"><table><thead><tr><th>Local time at port</th><th>Event</th><th>Place</th><th>Vessel</th><th>Container</th><th>Carrier wording</th></tr></thead><tbody id="evbody">
+    ${evs.map(e=>`<tr data-c="${esc(e.container_no)}" data-p="${e.planned?1:0}" style="${e.planned?'color:var(--muted)':''}"><td>${lt(e.ts_utc||e.ts,e.tz)}${e.planned?' <span class="tag">expected</span>':''}</td><td>${esc(evLabel(e))}</td><td>${esc(e.location)}</td><td>${esc(e.vessel||'')}<span class="sub">${esc(e.voyage||'')}</span></td><td class="mono">${esc(e.container_no)}</td><td>${esc(e.raw_name||'')}<span class="sub">${esc(e.data_source||'')}</span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No events yet.</td></tr>'}</tbody></table></div></div>`;
+}
+function detAlerts(d){
+  return `<div class="grid2"><div class="card"><h3>Alerts</h3><div class="pad">${d.alerts.length?d.alerts.map(a=>alertCard({...a,booking_no:d.booking.booking_no},null,false)).join(''):'<div class="empty">No alerts for this shipment.</div>'}</div></div>
+    <div class="card"><h3>Notes</h3><div class="pad"><form id="noteForm"><textarea id="noteText" rows="3" placeholder="What was agreed with the line, buyer or plant" required></textarea><div style="margin-top:8px"><button class="btn pri">Add note</button></div></form>
+    ${d.notes.map(n=>`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:8px"><span class="muted" style="font-size:12px">${esc(n.author||'Someone')} &middot; ${fdt(n.created_at)}</span><div>${esc(n.text)}</div></div>`).join('')}</div></div></div>`;
+}
+function detVendor(d){
+  const L=d.line||{},T=d.tracking_request;
+  return `<div class="grid2"><div class="card"><h3>Shipping line</h3><div class="pad">
+      ${L.tracking_url?`<a href="${esc(L.tracking_url)}" target="_blank" rel="noopener noreferrer">Open ${esc(L.name||'the line')} tracking page</a>`:'<span class="muted">No line page known yet</span>'}
+      ${L.provides?`<p class="muted" style="font-size:12px;margin:12px 0 2px">Data this line supplies</p><div class="chips">${L.provides.map(k=>`<span class="tag ok">${esc(fname(k))}</span>`).join('')}</div>
+      <p class="muted" style="font-size:12px;margin:12px 0 2px">Not supplied by this line</p><div class="chips">${(L.does_not_provide||[]).map(k=>`<span class="tag">${esc(fname(k))}</span>`).join('')||'<span class="muted">Nothing missing</span>'}</div>`:''}</div></div>
+    <div class="card"><h3>Vendor tracking</h3><div class="pad">${T?`<div class="kv"><div><span>Status</span><span class="tag ${T.status==='created'?'ok':T.status==='failed'?'crit':'warn'}">${esc(T.status)}</span>${T.is_retrying?' retrying':''}</div><div><span>Registered</span>${fdt(T.created_at)}</div>
+      <div><span>Last vendor check</span>${fdt(d.booking.last_sync)}</div><div><span>Vendor reference</span><span class="mono">${esc((d.booking.provider_ref||'').slice(0,8))}</span></div>${T.failed_reason?`<div style="grid-column:1/-1"><span>Reason</span>${esc(T.failed_reason)}</div>`:''}</div>`:'<span class="muted">Not registered with the vendor yet. Use "Refresh this shipment".</span>'}</div></div></div>
+    <div class="grid2"><div class="card"><h3>Terminals at the ports</h3><div class="pad">${Object.entries(d.terminals||{}).map(([c,v])=>`<div style="margin-bottom:8px"><b>${esc(v.name||c)}</b> <span class="muted mono">${esc(c)}</span><div class="muted" style="font-size:12.5px">${v.terminals.map(t=>esc(t.name)).join(' · ')||'None listed'}</div></div>`).join('')||'<span class="muted">None yet</span>'}</div></div>
+    <div class="card"><h3>Vessels</h3><div class="pad">${d.vessels.map(v=>`<div class="kv" style="margin-bottom:10px"><div><span>Name</span><b>${esc(v.name)}</b></div><div><span>IMO</span>${esc(v.imo)}</div><div><span>MMSI</span>${esc(v.mmsi||'n/a')}</div>
+      <div><span>Last position</span>${v.lat!=null?v.lat.toFixed(2)+', '+v.lon.toFixed(2)+' <span class="muted">('+ageTxt(v.age_h)+' ago)</span>':'<span class="muted">None yet</span>'}</div></div>`).join('')||'<span class="muted">None yet</span>'}</div></div></div>
+    <div class="card"><h3>ETA history</h3><div class="wrap"><table><thead><tr><th>Seen</th><th>ETD</th><th>ETA</th></tr></thead><tbody>${d.eta_history.map(h=>`<tr><td>${fdt(h.seen_at)}</td><td>${fd(h.etd_pol)}</td><td>${fd(h.eta_pod)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">No changes recorded yet.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Raw shipment data from the vendor</h3><div class="pad"><details><summary>Show</summary><div class="fld">${Object.entries(d.shipment||{}).filter(([k,v])=>v!=null&&v!==''&&!(Array.isArray(v)&&!v.length)).map(([k,v])=>`<span>${esc(fname(k))}</span><b style="font-weight:500">${esc(typeof v==='object'?JSON.stringify(v):v)}</b>`).join('')}</div></details></div></div>`;
+}
