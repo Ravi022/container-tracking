@@ -159,6 +159,9 @@ class TimeToCargoProvider(TrackingProvider):
         loc = {l.get("id"): l for l in data.get("locations") or []}
         summ = data.get("summary") or {}
         pol, pod = summ.get("pol") or {}, summ.get("pod") or {}
+        dest = summ.get("destination") or {}
+        if dest.get("location") and dest.get("location") != pod.get("location") and self._far(loc.get(dest["location"]), loc.get(pod.get("location"))):
+            pod = dest                      # the cargo goes on well beyond the vendor's "pod": use the real destination (its date may be missing)
         meta = data.get("tracking_metadata") or {}
         refs = data.get("references") or {}
         company = summ.get("company") or {}
@@ -199,7 +202,7 @@ class TimeToCargoProvider(TrackingProvider):
                     continue
                 p = loc.get(e.get("location")) or {}
                 res.events.append(NormalizedEvent(
-                    type=self._type(e.get("status_code"), e.get("location"), pol_id), ts=ts, location=p.get("name") or "",
+                    type=self._type(e.get("status_code"), e.get("location"), pol_id, pod_id, e.get("status")), ts=ts, location=p.get("name") or "",
                     container_no=cno, planned=not e.get("actual"), detail=e.get("status") or "",
                     vessel=e.get("vessel") or "", voyage=e.get("voyage") or "", locode=p.get("locode") or "",
                     lat=_num(p.get("lat")), lon=_num(p.get("lng")), raw_name=e.get("status") or "", data_source="timetocargo"))
@@ -219,8 +222,24 @@ class TimeToCargoProvider(TrackingProvider):
         return res
 
     @staticmethod
-    def _type(code, location_id, pol_id) -> str:
+    def _far(a, b, nm: float = 150.0) -> bool:
+        """True when two vendor locations are clearly different places (nearby ports of one city do not count)."""
+        from ..geo import haversine_nm
+        try:
+            return haversine_nm((float(a["lat"]), float(a["lng"])), (float(b["lat"]), float(b["lng"]))) > nm
+        except (TypeError, ValueError, KeyError):
+            return False
+
+    @staticmethod
+    def _type(code, location_id, pol_id, pod_id=None, text=None) -> str:
         t = STATUS_MAP.get((code or "").upper(), OTHER)
+        low = (text or "").lower()
+        if t == OTHER and "arrival at t/s" in low:
+            t = ARRIVED_TS
+        elif t == OTHER and "gate in to outbound" in low and location_id == pol_id:
+            t = GATE_IN_POL
+        elif t == OTHER and "gate out from inbound" in low and location_id == pod_id:
+            t = GATE_OUT_POD
         if t == GATE_IN_POL and location_id != pol_id:       # a gate-in anywhere but the loading port is not "at POL"
             return OTHER
         return t

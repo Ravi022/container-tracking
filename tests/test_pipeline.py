@@ -703,6 +703,20 @@ class TimeToCargoTests(unittest.TestCase):
         self.assertTrue(any(e.planned for e in r.events))
         self.assertEqual((r.eta_pod - r.eta_pod_original).days, 3)
 
+    def test_text_fallback_and_destination(self):
+        T = self.provider()._type
+        self.assertEqual(T("TSD", "a", "p", "q", "Vessel Arrival at T/S Port"), "ARRIVED_TS")
+        self.assertEqual(T("LTS", "p", "p", "q", "Gate In to Outbound Terminal"), "GATE_IN_POL")
+        self.assertEqual(T("LTS", "x", "p", "q", "Gate In to Outbound Terminal"), "OTHER")
+        self.assertEqual(T("LTS", "q", "p", "q", "Gate Out from Inbound Terminal"), "GATE_OUT_POD")
+        d = self.doc()
+        locs = d["data"]["locations"]
+        other = dict(locs[0], id=9999, name="Inland Dest", locode="USXXX", lat=45.0, lng=-100.0)
+        locs.append(other)
+        d["data"]["summary"]["destination"] = {"location": 9999, "date": None}
+        r = self.provider().parse(d, datetime(2026, 12, 4))
+        self.assertEqual((r.pod, r.eta_pod), ("Inland Dest", None))
+
     def test_not_found_and_gate_in_elsewhere(self):
         r = self.provider().parse({"success": True, "status": "INFO_NOT_FOUND", "status_description": "No info", "data": {}}, datetime.now())
         self.assertFalse(r.found)
