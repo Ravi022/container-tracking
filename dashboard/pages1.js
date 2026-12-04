@@ -36,8 +36,7 @@ page(/^#\/?$/,'overview',async quiet=>{
     <div class="tiles">${t('Open shipments',open.length,open.reduce((n,b)=>n+cnt(b),0)+' containers','var(--accent)','#/shipments')+
       t('At sea',by('Mid Sea'),'containers','var(--accent)','#/shipments')+t('At transshipment port',by('Transshipment'),'containers','var(--warn)','#/shipments')+
       t('At destination',by('At POD'),'containers','var(--ok)','#/shipments')+
-      t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts')+
-      t('Penalty exposure',num(sum.penalty_exposure),'from deadlines you entered','var(--crit)','#/alerts')}</div>
+      t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts')}</div>
     <div class="card"><h3>Live map<span class="r"><a href="#/map">Open full map</a></span></h3><div class="mapbox" id="ovmap"></div><div class="mapnote">${mapLegend(mp.bookings.some(b=>b.position&&b.position.source==='estimated'))}</div></div>
     <div class="grid2">
       <div class="card"><h3>Needs attention<span class="r"><a href="#/alerts">All alerts</a></span></h3><div class="pad">${need.length?need.slice(0,6).map(a=>alertCard(a,null,true)).join(''):'<div class="empty">Nothing needs attention. Everything tracked is on plan.</div>'}</div></div>
@@ -60,7 +59,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
   const draw=()=>{
     const q=SH.q.toLowerCase();
     let rows=bk.filter(b=>(SH.closed||!b.closed)&&(SH.status==='all'||(b.status||'Not started')===SH.status)&&(SH.line==='all'||b.liner===SH.line)&&
-      (!q||[b.booking_no,b.bl_no,b.liner,b.pod,b.pol,b.vessel,b.buyer,b.hub,boxes[b.id]].join(' ').toLowerCase().includes(q)));
+      (!q||[b.booking_no,b.bl_no,b.liner,b.pod,b.pol,b.vessel,b.hub,boxes[b.id]].join(' ').toLowerCase().includes(q)));
     const k=SH.sort,val=b=>k==='slip'?slip(b):k==='alerts'?b.open_alerts:b[k];
     rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
     const th=(key,label)=>`<th class="sortable" data-sort="${key}">${label}${SH.sort===key?(SH.dir>0?' &#9650;':' &#9660;'):''}</th>`;
@@ -76,7 +75,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
     $$('#shbody [data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go);
   };
   setView(`<h2 class="pg">Shipments</h2><p class="pgsub" id="shcount"></p>
-    <div class="bar"><input type="search" id="shq" placeholder="Filter by booking, B/L, container, line, port, buyer" value="${esc(SH.q)}" style="flex:1;min-width:220px;max-width:420px">
+    <div class="bar"><input type="search" id="shq" placeholder="Filter by booking, B/L, container, line, port" value="${esc(SH.q)}" style="flex:1;min-width:220px;max-width:420px">
       <select id="shline" aria-label="Shipping line"><option value="all">All lines</option>${lines.map(l=>`<option ${SH.line===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
       <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="shclosed" ${SH.closed?'checked':''}> Show stopped</label>
       <span class="grow"></span><a class="btn" href="/api/export/shipments.csv">Export CSV</a><a class="btn pri" href="#/add">Add shipment</a></div>
@@ -94,12 +93,10 @@ const TABS=[['overview','Overview'],['containers','Containers'],['events','Event
 const dateVal=s=>s?String(s).slice(0,10):'';
 function editDialog(b,after){
   const f=(id,label,val,type='text',full)=>`<div class="${full?'full':''}"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val==null?'':val)}"></div>`;
-  modal('Edit shipment '+b.booking_no,`<div class="form">${f('e_bl_no','B/L number',b.bl_no)}${f('e_buyer','Buyer',b.buyer)}${f('e_group_name','Group / order (to share several shipments together)',b.group_name)}${f('e_pol','Port of loading',b.pol)}${f('e_pod','Destination',b.pod)}
-    ${f('e_n_containers','Number of containers',b.n_containers,'number')}${f('e_free_days','Free days at destination',b.free_days,'number')}
-    ${f('e_latest_delivery','Latest delivery date',dateVal(b.latest_delivery),'date')}${f('e_penalty_per_day','Penalty per day late',b.penalty_per_day,'number')}
-    ${f('e_plant_gate_in','Gate-in at plant',dateVal(b.plant_gate_in),'date')}${f('e_plant_dispatch','Dispatch from plant',dateVal(b.plant_dispatch),'date')}
+  modal('Edit shipment '+b.booking_no,`<div class="form">${f('e_bl_no','B/L number',b.bl_no)}${f('e_group_name','Group / order (to share several shipments together)',b.group_name)}${f('e_pol','Port of loading',b.pol)}${f('e_pod','Destination',b.pod)}
+    ${f('e_n_containers','Number of containers',b.n_containers,'number')}    ${f('e_plant_gate_in','Gate-in at plant',dateVal(b.plant_gate_in),'date')}${f('e_plant_dispatch','Dispatch from plant',dateVal(b.plant_dispatch),'date')}
     ${f('e_remark1','Remark 1',b.remark1,'text',1)}${f('e_remark2','Remark 2',b.remark2,'text',1)}</div>`,
-    {onOk:async v=>{const d={};['bl_no','buyer','group_name','pol','pod','n_containers','free_days','latest_delivery','penalty_per_day','plant_gate_in','plant_dispatch','remark1','remark2'].forEach(k=>d[k]=$('#e_'+k,v).value);
+    {onOk:async v=>{const d={};['bl_no','group_name','pol','pod','n_containers','plant_gate_in','plant_dispatch','remark1','remark2'].forEach(k=>d[k]=$('#e_'+k,v).value);
       await post('/api/bookings/'+b.id+'/update',d);toast('Saved','good');after()}});
 }
 page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
@@ -113,7 +110,7 @@ page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
       ${d.line&&d.line.tracking_url?`<a class="btn" href="${esc(d.line.tracking_url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(d.line.name||'line')} site</a>`:''}
       <button class="btn" id="bSync">Refresh this shipment</button><button class="btn" id="bShare">Share</button><button class="btn" id="bEdit">Edit</button>
       <button class="btn" id="bTrack">${b.closed?'Resume tracking':'Stop tracking'}</button><button class="btn bad" id="bDel">Delete</button></div>
-    <div class="subrow"><p class="pgsub">${esc(b.pol||'Origin not known yet')} &rarr; ${esc(b.pod||'Destination not known yet')} &middot; ${esc(b.liner||'')} &middot; ${Math.max(d.containers.length,b.n_containers||0)||1} containers${b.buyer?' &middot; '+esc(b.buyer):''}</p>${etaPanel(d.eta_panel)}</div>
+    <div class="subrow"><p class="pgsub">${esc(b.pol||'Origin not known yet')} &rarr; ${esc(b.pod||'Destination not known yet')} &middot; ${esc(b.liner||'')} &middot; ${Math.max(d.containers.length,b.n_containers||0)||1} containers</p>${etaPanel(d.eta_panel)}</div>
     <div class="tabs">${TABS.map(([k,l])=>`<a href="#/shipments/${id}/${k}" class="${tab===k?'on':''}">${l}${k==='alerts'&&open.length?` (${open.length})`:''}</a>`).join('')}</div>`;
   let body='';
   if(tab==='overview')body=detOverview(d,open);
@@ -156,9 +153,7 @@ function detOverview(d,open){
       <div><span>Shipping line</span>${esc(b.liner||'')} <span class="muted">${esc(b.scac||'')}</span></div><div><span>Current vessel</span>${esc(b.vessel||'n/a')} ${esc(b.voyage||'')}</div>
       <div><span>Vessel IMO</span>${esc(b.vessel_imo||'n/a')}</div><div><span>Transshipment</span>${esc(b.hub||'None seen')}</div>
       <div><span>Last event</span>${fdt(b.last_event_ts)}</div><div><span>Last vendor update</span>${fdt(b.last_sync)}</div>
-      <div><span>Shipping line checked</span>${fdt(b.line_checked_at)}</div><div><span>Buyer</span>${esc(b.buyer||'n/a')}</div>
-      <div><span>Latest delivery date</span>${b.latest_delivery?fdy(b.latest_delivery):'n/a'}</div><div><span>Penalty per day</span>${b.penalty_per_day?num(b.penalty_per_day):'n/a'}</div>
-      <div><span>Free days</span>${b.free_days||'n/a'}</div><div><span>Plant gate-in / dispatch</span>${fd(b.plant_gate_in)} / ${fd(b.plant_dispatch)}</div></div>
+      <div><span>Shipping line checked</span>${fdt(b.line_checked_at)}</div>      <div><span>Plant gate-in / dispatch</span>${fd(b.plant_gate_in)} / ${fd(b.plant_dispatch)}</div></div>
       ${b.remark1||b.remark2?`<p style="margin-bottom:0"><span class="muted">Remarks:</span> ${esc(b.remark1||'')} ${esc(b.remark2||'')}</p>`:''}</div></div>
     <div class="card"><h3>Where is it now<span class="r"><a href="#/shipments/${b.id}/map">Show on map</a></span></h3><div class="pad">${p?`<div class="kv"><div><span>Position</span>${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}</div><div><span>Source</span>${p.source==='ais'?`<span class="tag ok">${esc(srcName(p.src))}</span> <span class="muted">${ageTxt(p.age_h)} old</span>`:'<span class="tag warn">Estimated</span>'}</div>
       ${p.leg?`<div><span>Leg</span>${esc(p.leg)}</div>`:''}${p.nm_left?`<div><span>Distance to go</span>about ${num(p.nm_left)} nm</div>`:''}${p.speed!=null?`<div><span>${p.source==='ais'?'Speed':'Average speed needed'}</span>${p.speed} knots</div>`:''}
@@ -184,7 +179,7 @@ function detEvents(d){
 }
 function detAlerts(d){
   return `<div class="grid2"><div class="card"><h3>Alerts</h3><div class="pad">${d.alerts.length?d.alerts.map(a=>alertCard({...a,booking_no:d.booking.booking_no},null,false)).join(''):'<div class="empty">No alerts for this shipment.</div>'}</div></div>
-    <div class="card"><h3>Notes</h3><div class="pad"><form id="noteForm"><textarea id="noteText" rows="3" placeholder="What was agreed with the line, buyer or plant" required></textarea><div style="margin-top:8px"><button class="btn pri">Add note</button></div></form>
+    <div class="card"><h3>Notes</h3><div class="pad"><form id="noteForm"><textarea id="noteText" rows="3" placeholder="What was agreed with the line or plant" required></textarea><div style="margin-top:8px"><button class="btn pri">Add note</button></div></form>
     ${d.notes.map(n=>`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:8px"><span class="muted" style="font-size:12px">${esc(n.author||'Someone')} &middot; ${fdt(n.created_at)}</span><div>${esc(n.text)}</div></div>`).join('')}</div></div></div>`;
 }
 function detVendor(d){

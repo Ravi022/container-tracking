@@ -5,9 +5,9 @@ and no login is needed. Treat it like a password. A link can expire and can be s
 
 What the public page shows is built from a short allow-list (`public_shipment`): route, status, expected arrival, vessel,
 container numbers and, if the link allows it, the ship's position and the ports on the route. It never includes alerts,
-notes, penalty, free days, remarks, other buyers' names, the shipping-line reference data or anything else not named there.
+notes, remarks, other buyers' names, the shipping-line reference data or anything else not named there.
 
-Groups: shipments are grouped by buyer, by a group/order name you type on the shipment, or by destination. A group link is
+Groups: shipments are grouped by a group/order name you type on the shipment, or by destination. A group link is
 resolved when it is opened, so a shipment added to the group later appears on the same link.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple
 from .actions import ActionError
 from .db import iso, parse
 
-GROUP_BY = {"buyer": "Buyer", "group_name": "Group / order", "pod": "Destination"}
+GROUP_BY = {"group_name": "Group / order", "pod": "Destination"}
 NOT_VALID = "This link is not valid or has expired."
 
 
@@ -32,7 +32,7 @@ def _gvalue(b: dict, by: str) -> str:
 def groups(conn, by: str, now: Optional[datetime] = None) -> List[Dict]:
     """Groups of open and closed shipments by `by`, with counts and the arrival window."""
     if by not in GROUP_BY:
-        raise ActionError("Group by buyer, group_name or pod")
+        raise ActionError("Group by group_name or pod")
     now = now or datetime.now()
     res: Dict[str, Dict] = {}
     for b in conn.execute("SELECT * FROM bookings ORDER BY eta_pod"):
@@ -74,10 +74,10 @@ def create(conn, kind: str, booking_id: Optional[int] = None, group_by: Optional
         group_by = group_value = None
     elif kind == "group":
         if group_by not in GROUP_BY:
-            raise ActionError("Group by buyer, group_name or pod")
+            raise ActionError("Group by group_name or pod")
         group_value = (group_value or "").strip()
         if not group_value:
-            raise ActionError("This group has no name yet, so it cannot be shared. Set the buyer or group on its shipments first.")
+            raise ActionError("This group has no name yet, so it cannot be shared. Set a group name on its shipments first.")
         if not conn.execute("SELECT 1 FROM bookings WHERE %s=? LIMIT 1" % group_by, (group_value,)).fetchone():
             raise ActionError("No shipment is in that group")
         label = (label or "").strip() or "%s: %s" % (GROUP_BY[group_by], group_value)

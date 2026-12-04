@@ -22,7 +22,6 @@ DEFAULTS = {
     "hub_wait_warn": 3,           # days waiting at a transshipment port
     "hub_wait_crit": 6,
     "stale_hours": 24,            # no fresh data from the vendor
-    "penalty_buffer_days": 3,     # warn when ETA is within this many days of the delivery deadline
     "free_time_warn_days": 2,
     "vessel_dark_hours": 48,      # no AIS position from the ship for this long while the cargo is on board
     "eta_drift_warn_days": 1,     # ship's own ETA differs from the line's ETA at the destination port
@@ -120,34 +119,6 @@ def evaluate(b: dict, events: List[dict], now: datetime, th: Optional[Dict] = No
 
     # 4b. waiting at the loading port or at the discharge port
     out += _stuck_findings(b, events, now, t, liner, pod)
-
-    # 5. delivery deadline and penalty
-    dl = parse(b["latest_delivery"])
-    if eta and dl:
-        late = (eta - dl).days
-        per_day = b["penalty_per_day"]
-        if late > 0:
-            out.append(Finding("penalty", "late:%d" % late, "crit",
-                               "ETA is %d days after the delivery deadline%s" % (late, ", penalty clause applies" if per_day else ""),
-                               "Deadline %s, ETA %s." % (_fmt(dl), _fmt(eta)),
-                               "Tell the buyer now; check whether the penalty can be waived or the cargo expedited.",
-                               exposure=late * per_day if per_day else None))
-        elif late > -t["penalty_buffer_days"]:
-            out.append(Finding("penalty", "close", "warn",
-                               ("Only %d days of buffer before the delivery deadline" % (-late)) if late < 0
-                               else "No buffer left before the delivery deadline",
-                               "Deadline %s, ETA %s." % (_fmt(dl), _fmt(eta)),
-                               "Watch closely; any further slip triggers the penalty."))
-
-    # 6. free time at the destination port
-    arrived = next((parse(e["ts"]) for e in events if e["type"] in ("DISCHARGED_POD", "ARRIVED_POD") and not e["planned"]), None)
-    if arrived and b["free_days"]:
-        left = b["free_days"] - (now - arrived).days
-        if left <= t["free_time_warn_days"]:
-            out.append(Finding("free_time", "left:%d" % max(left, -1), "crit" if left < 0 else "warn",
-                               "Free time %s" % ("is over" if left < 0 else "ends in %d days" % max(left, 0)),
-                               "Discharged %s, %d free days." % (arrived.date(), b["free_days"]),
-                               "Arrange pickup or ask the line for an extension."))
 
     # 7. data from the vendor has gone quiet
     ls = parse(b["last_sync"])

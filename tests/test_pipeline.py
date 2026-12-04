@@ -65,14 +65,14 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("saved to", msg)
         self.assertEqual(alerts.send_new_alerts(self.conn, {"email": {"mode": "dry-run"}}, self.tmp), "nothing new to send")
 
-    def test_penalty_rule(self):
+    def test_no_penalty_or_free_days_alerts(self):
         now = datetime(2026, 12, 3)
         b = {"closed": 0, "status": "Mid Sea", "liner": "MAERSK", "pod": "Gdansk", "etd_pol": None, "etd_pol_original": None,
              "eta_pod": "2026-12-20T00:00", "eta_pod_original": "2026-12-10T00:00", "plant_gate_in": None, "plant_dispatch": None,
              "latest_delivery": "2026-12-12T00:00", "penalty_per_day": 400.0, "free_days": None, "last_sync": iso(now)}
         found = {f.rule: f for f in evaluate(b, [], now)}
-        self.assertEqual(found["penalty"].severity, "crit")
-        self.assertEqual(found["penalty"].exposure, 8 * 400)
+        self.assertNotIn("penalty", found)
+        self.assertNotIn("free_time", found)
         self.assertEqual(found["eta_slip"].severity, "crit")
 
 
@@ -185,10 +185,10 @@ class ActionTests(unittest.TestCase):
         with self.assertRaises(actions.ActionError):
             actions.add_booking(self.conn, self.cfg, {"booking_no": "B1", "liner": "MAERSK"})       # duplicate
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM containers WHERE booking_id=?", (bid,)).fetchone()[0], 2)
-        actions.update_booking(self.conn, bid, {"buyer": "ACME", "latest_delivery": "2026-12-30", "penalty_per_day": "250"})
+        actions.update_booking(self.conn, bid, {"group_name": "Order 9", "remark1": "x"})
         b = self.conn.execute("SELECT * FROM bookings WHERE id=?", (bid,)).fetchone()
-        self.assertEqual((b["buyer"], b["penalty_per_day"], b["latest_delivery"][:10]), ("ACME", 250.0, "2026-12-30"))
-        for bad in ({"closed": 1}, {"latest_delivery": "soon"}, {"n_containers": "many"}):
+        self.assertEqual((b["group_name"], b["remark1"]), ("Order 9", "x"))
+        for bad in ({"closed": 1}, {"buyer": "ACME"}, {"penalty_per_day": 5}, {"n_containers": "many"}):
             with self.assertRaises(actions.ActionError):
                 actions.update_booking(self.conn, bid, bad)
         actions.add_note(self.conn, bid, "called buyer", "HK")
@@ -624,8 +624,8 @@ class ShareTests(unittest.TestCase):
         c.commit()
 
     def test_groups_count_containers_and_skip_nothing(self):
-        g = {x["value"]: x for x in sharing.groups(self.conn, "buyer")}
-        self.assertEqual((len(g["Acme"]["shipments"]), g["Acme"]["containers"], g["Acme"]["at_sea"]), (2, 4, 4))
+        with self.assertRaises(actions.ActionError):
+            sharing.groups(self.conn, "buyer")
         by_group = {x["value"]: x for x in sharing.groups(self.conn, "group_name")}
         self.assertEqual(len(by_group["Order 7"]["shipments"]), 2)
         self.assertEqual((by_group[""]["name"], len(by_group[""]["shipments"])), ("(not set)", 1))   # no group: listed, not hidden
@@ -639,9 +639,9 @@ class ShareTests(unittest.TestCase):
         self.assertEqual((d["shipments"][0]["booking_no"], d["shipments"][0]["containers"]), ("B1", ["ABCU0000001"]))
 
     def test_group_link_follows_the_group_and_hides_other_groups(self):
-        r = sharing.create(self.conn, "group", group_by="buyer", group_value="Acme")
+        r = sharing.create(self.conn, "group", group_by="group_name", group_value="Order 7")
         self.assertEqual(sorted(s["booking_no"] for s in sharing.public_view(self.conn, r["token"])["shipments"]), ["B1", "B2"])
-        self.conn.execute("UPDATE bookings SET buyer='Acme' WHERE id=3")
+        self.conn.execute("UPDATE bookings SET group_name='Order 7' WHERE id=3")
         self.conn.commit()
         self.assertEqual(len(sharing.public_view(self.conn, r["token"])["shipments"]), 3)           # added later, same link
 
@@ -662,9 +662,9 @@ class ShareTests(unittest.TestCase):
         with self.assertRaises(actions.ActionError):
             sharing.create(self.conn, "booking", booking_id=99)
         with self.assertRaises(actions.ActionError):
-            sharing.create(self.conn, "group", group_by="buyer", group_value="")
+            sharing.create(self.conn, "group", group_by="group_name", group_value="")
         with self.assertRaises(actions.ActionError):
-            sharing.create(self.conn, "group", group_by="buyer", group_value="Nobody")
+            sharing.create(self.conn, "group", group_by="group_name", group_value="Nobody")
         with self.assertRaises(actions.ActionError):
             sharing.create(self.conn, "booking", booking_id=1, days=9999)
         r = sharing.create(self.conn, "booking", booking_id=1)

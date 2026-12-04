@@ -20,10 +20,6 @@ COLUMNS = [
     ("Diff Plant to Sailing", "O", "=formula", "Calculated for you. Do not type."),
     ("ETA POD", "R", "23/12/2026", "Planned arrival date at the destination port."),
     ("Transit Time (Days)", "O", 35, "Planned days at sea."),
-    ("Buyer", "B", "Buyer name", "Shown on alerts."),
-    ("Latest Delivery Date", "B", "30/12/2026", "Contract deadline. Needed for penalty alerts."),
-    ("Penalty Per Day", "B", 200, "Penalty amount per day of delay (same currency for all rows)."),
-    ("Free Days", "B", 7, "Free days at the destination port before charges start."),
     ("1st REMARKS", "O", "Departed Colombo on 27 Nov", "Your own notes. The system adds its own alerts separately."),
     ("2nd REMARKS", "O", "", "More notes."),
 ]
@@ -78,7 +74,7 @@ def build(path: str) -> None:
     ws2["A1"], ws2["A2"] = "Colour of the header shows how important a column is", ""
     ws2["A1"].font = Font(bold=True, size=13)
     for row, (lvl, text) in enumerate([("R", "Dark navy: required. The system cannot work without it."),
-                                       ("B", "Blue: needed for live tracking and the penalty and free-time alerts."),
+                                       ("B", "Blue: needed for live tracking."),
                                        ("O", "Grey: optional or calculated.")], start=2):
         ws2.cell(row=row, column=1, value=text).fill = fills[lvl]
         ws2.cell(row=row, column=1).font = white
@@ -107,8 +103,8 @@ def build(path: str) -> None:
     header(ws3)
     d = lambda n: (datetime(2026, 11, 1) + timedelta(days=n)).strftime("%d/%m/%Y")
     ws3.append(["ABIDJAN, IVORY COAST", "280532708", 10, "MAERSK", "Mid Sea", "MAEU123456789", "MSKU1234567, MSKU7654321",
-                d(0), d(2), "", "Kolkata", d(17), "", d(52), 35, "Buyer A", d(60), 200, 7, "Departed Colombo", ""])
-    ws3.append(["", "281394165", 5, "MAERSK", "Mid Sea", "", "", d(1), d(3), "", "Kolkata", d(18), "", d(53), 35, "Buyer A", d(60), 200, 7, "", ""])
-    ws3.append(["SOUTHAMPTON, U.K.", "CCUG25311600", 8, "ONE", "At POL", "", "", d(10), "", "", "Kolkata", d(30), "", d(66), 36, "Buyer E", d(75), 300, 7,
+                d(0), d(2), "", "Kolkata", d(17), "", d(52), 35, "Departed Colombo", ""])
+    ws3.append(["", "281394165", 5, "MAERSK", "Mid Sea", "", "", d(1), d(3), "", "Kolkata", d(18), "", d(53), 35, "", ""])
+    ws3.append(["SOUTHAMPTON, U.K.", "CCUG25311600", 8, "ONE", "At POL", "", "", d(10), "", "", "Kolkata", d(30), "", d(66), 36,
                 "Waiting for dispatch from plant", ""])
     wb.save(path)

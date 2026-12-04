@@ -21,12 +21,12 @@ function shareDialog(sc,after){
 }
 
 page(/^#\/groups$/,'groups',async quiet=>{
-  const by=(Q.by&&['buyer','group_name','pod'].includes(Q.by))?Q.by:'buyer';
+  const by=(Q.by&&['group_name','pod'].includes(Q.by))?Q.by:'group_name';
   const [g,sh]=await Promise.all([api('/api/groups?by='+by),api('/api/shares')]);
   SHARE_BASE.url=sh.public_url||'';
   const stateTag=s=>`<span class="tag ${s==='active'?'ok':s==='expired'?'warn':'crit'}">${s}</span>`;
   const titleOf=s=>s.kind==='booking'?'Shipment':'Group';
-  setView(`<h2 class="pg">Groups</h2><p class="pgsub">See all shipments of a buyer, an order or a destination together, and share one link for the whole group.</p>
+  setView(`<h2 class="pg">Groups</h2><p class="pgsub">See all shipments of an order or a destination together, and share one link for the whole group.</p>
     <div class="bar"><div class="seg">${Object.entries(g.options).map(([k,l])=>`<a class="btn ${k===by?'pri':''}" href="#/groups?by=${k}">${esc(l)}</a>`).join(' ')}</div>
       <span class="muted">${by==='group_name'?'Type a group or order name in Edit on each shipment to build groups.':''}</span></div>
     ${g.groups.map(x=>`<div class="card"><h3>${esc(x.name)}<span class="r">${x.value?`<button class="btn sm" data-share="${esc(x.value)}">Share this group</button>`:''}</span></h3>

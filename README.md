@@ -1,7 +1,7 @@
 # Container tracking backend
 
 Reads your Container Tracking Report, asks a tracking vendor for live status, finds problems
-(delays, rollovers, long waits, penalty risk) and emails them. Serves the data to the dashboard.
+(delays, rollovers, long waits, stuck cargo) and emails them. Serves the data to the dashboard.
 
 Python 3.9+, standard library only. `openpyxl` is needed only to read `.xlsx` (`pip install openpyxl`).
 
@@ -70,8 +70,6 @@ ETD POL, ETA POD, Transit Time, 1st/2nd REMARKS.
 |---|---|
 | `B/L No` | Vendors track far more reliably by B/L than by booking number |
 | `Container Nos` | Comma separated, once known |
-| `Latest Delivery Date`, `Penalty Per Day` | Penalty exposure alerts |
-| `Buyer` | Shown on alerts |
 | `Free Days` | Free-time alerts at the destination port |
 
 ## Alert rules (edit numbers in `config.json` -> `thresholds`)
@@ -83,8 +81,6 @@ ETD POL, ETA POD, Transit Time, 1st/2nd REMARKS.
 | rollover | Container moved to a later vessel, or sailing date passed without departure |
 | eta_slip | ETA 2+ days (warn) or 5+ days (critical) later than the original |
 | hub_wait | Waiting at a transshipment port 3+ days (warn) or 6+ days (critical) |
-| penalty | ETA is after the delivery deadline (critical) or within 3 days of it (warn) |
-| free_time | Free days at the destination port about to end or over |
 | stale | No fresh data from the vendor for 24 hours |
 | line_stale | The shipping line itself has not been reachable for 24 hours |
 | split | Containers of one booking are at different stages |
@@ -201,7 +197,7 @@ answer; the trial is the real check.
 
 ## Groups and buyer share links
 
-**Groups** (Groups page): shipments grouped by buyer, by a "Group / order" name you type in Edit on each shipment, or by
+**Groups** (Groups page): shipments grouped by a "Group / order" name you type in Edit on each shipment, or by
 destination, with containers, how many are at sea or arrived, and the arrival window.
 
 **Share links** (`tracker/sharing.py`, Share button on a shipment or a group): a link like `/s/<long random code>` that opens a
@@ -274,3 +270,9 @@ follows (critical after 3 days). All thresholds are on the Settings page.
 **Port calls** (`tracker/portcalls.py`, Vessel tab): for each port on the route, when the line says the ship arrived and left,
 when boxes were loaded or discharged, the ship's own AIS departure time (from its voyage data), and the time in port. A flag
 shows when the line and the AIS differ by 6 hours or more.
+
+## Shipments added in the TimeToCargo portal
+
+With `"provider": "timetocargo"`, every sync cycle first asks your TimeToCargo account for its shipment list (not billed) and adds
+any booking, B/L or container we do not have yet, with its line, route and container numbers. Run it by hand with
+`python3 -m tracker portal`. Buyer, penalty and free-days fields were removed; the last free day from the vendor still raises alerts.

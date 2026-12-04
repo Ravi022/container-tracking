@@ -58,7 +58,7 @@ def _route(b) -> str:
 
 def _rows(conn, status_sql: str):
     return conn.execute(
-        "SELECT a.*, b.booking_no, b.pol, b.pod, b.country, b.liner, b.n_containers, b.eta_pod, b.buyer FROM alerts a"
+        "SELECT a.*, b.booking_no, b.pol, b.pod, b.country, b.liner, b.n_containers, b.eta_pod FROM alerts a"
         " JOIN bookings b ON b.id=a.booking_id WHERE " + status_sql +
         " ORDER BY CASE a.severity WHEN 'crit' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, a.created_at DESC").fetchall()
 
@@ -67,7 +67,7 @@ def _html_alerts(rows, heading: str, intro: str) -> str:
     items = []
     for a in rows:
         c = COLOR.get(a["severity"], "#555")
-        exp = "<div style='color:#cc2d43;font-weight:600'>Penalty exposure: %s</div>" % escape("{:,.0f}".format(a["exposure"])) if a["exposure"] else ""
+        exp = ""
         items.append(
             "<tr><td style='padding:12px 14px;border-bottom:1px solid #e3e7ee;border-left:4px solid %s'>"
             "<div style='font-size:12px;color:#5a6678'>%s &middot; %s &middot; %s &middot; %s containers</div>"
@@ -109,7 +109,6 @@ def compose_digest(conn, now: datetime):
     total = sum(r["n"] for r in b)
     open_alerts = _rows(conn, "a.status IN ('new','sent')")
     crit = [r for r in open_alerts if r["severity"] == "crit"]
-    exposure = sum(r["exposure"] or 0 for r in open_alerts)
     stat = "".join("<td style='padding:10px 14px;border:1px solid #e3e7ee;text-align:center'><div style='font-size:22px;font-weight:700'>%s</div>"
                    "<div style='font-size:12px;color:#5a6678'>%s</div></td>" % (r["n"], escape(r["status"] or "Not started")) for r in b)
     subject = "Daily container summary: %d open bookings, %d critical" % (total, len(crit))
@@ -117,8 +116,6 @@ def compose_digest(conn, now: datetime):
     body = (_html_alerts(top, subject, "%s. Showing the %d most serious open issues." % (now.strftime("%A %d %B %Y"), len(top)))
             .replace("<table style='width:100%%", "<table style='width:100%%"))
     summary = "<table style='margin:0 0 18px;border-collapse:collapse'><tr>%s</tr></table>" % stat
-    if exposure:
-        summary += "<p style='font-weight:600;color:#cc2d43'>Total penalty exposure: {:,.0f}</p>".format(exposure)
     html = body.replace("<table style='width:100%;border-collapse:collapse'>", summary + "<table style='width:100%;border-collapse:collapse'>", 1)
     text = "%s\n\n%s" % (subject, _text_alerts(top))
     return subject, text, html

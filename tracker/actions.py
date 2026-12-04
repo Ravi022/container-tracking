@@ -11,12 +11,12 @@ from typing import Dict, Optional
 from .db import iso
 from .importer import import_file, split_pod, to_date
 
-EDITABLE = {"bl_no": str, "buyer": str, "group_name": str, "pod": str, "country": str, "pol": str, "remark1": str, "remark2": str,
-            "n_containers": int, "penalty_per_day": float, "free_days": int,
-            "latest_delivery": "date", "plant_gate_in": "date", "plant_dispatch": "date"}
+EDITABLE = {"bl_no": str, "group_name": str, "pod": str, "country": str, "pol": str, "remark1": str, "remark2": str,
+            "n_containers": int,
+            "plant_gate_in": "date", "plant_dispatch": "date"}
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 THRESHOLD_LIMITS = {"plant_dwell_days": (1, 60), "plant_to_sail_days": (1, 60), "eta_slip_warn": (1, 30), "eta_slip_crit": (1, 60),
-                    "hub_wait_warn": (1, 30), "hub_wait_crit": (1, 60), "stale_hours": (1, 168), "penalty_buffer_days": (0, 30),
+                    "hub_wait_warn": (1, 30), "hub_wait_crit": (1, 60), "stale_hours": (1, 168),
                     "free_time_warn_days": (0, 30), "arrival_notice_days": (1, 30), "arrival_alert_hour": (0, 23),
                     "arrival_radius_nm": (1, 50), "vessel_dark_hours": (6, 336), "eta_drift_warn_days": (1, 30),
                     "eta_drift_crit_days": (1, 60), "anchored_hours": (6, 240),
@@ -62,7 +62,7 @@ def add_booking(conn, cfg: Dict, data: Dict) -> int:
          port or None, country or None, int(data.get("n_containers") or 1), data.get("flow") or "Export", now))
     bid = cur.lastrowid
     conn.commit()
-    extra = {k: data[k] for k in ("buyer", "latest_delivery", "penalty_per_day", "free_days", "plant_gate_in", "plant_dispatch") if data.get(k) not in (None, "")}
+    extra = {k: data[k] for k in ("plant_gate_in", "plant_dispatch") if data.get(k) not in (None, "")}
     if extra:
         update_booking(conn, bid, extra)
     boxes = [c.strip().upper() for c in re.split(r"[,\s;]+", str(data.get("container_nos") or "")) if c.strip()]

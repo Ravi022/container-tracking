@@ -330,7 +330,6 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                     "by_status": _rows(conn.execute("SELECT status, COUNT(*) bookings, SUM(n_containers) containers FROM bookings WHERE closed=0 GROUP BY status")),
                     "open_alerts": conn.execute("SELECT COUNT(*) FROM alerts WHERE status IN ('new','sent')").fetchone()[0],
                     "critical": conn.execute("SELECT COUNT(*) FROM alerts WHERE status IN ('new','sent') AND severity='crit'").fetchone()[0],
-                    "penalty_exposure": conn.execute("SELECT COALESCE(SUM(exposure),0) FROM alerts WHERE status IN ('new','sent')").fetchone()[0],
                     "last_sync": conn.execute("SELECT MAX(last_sync) FROM bookings").fetchone()[0]})
             if path == "/api/map":
                 return self._json(build_map(conn, datetime.now(), cfg))
@@ -356,7 +355,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                     r.pop("info", None)
                 return self._json(rows)
             if path == "/api/groups":
-                by = (q.get("by") or ["buyer"])[0]
+                by = (q.get("by") or ["group_name"])[0]
                 try:
                     return self._json({"by": by, "options": sharing.GROUP_BY, "groups": sharing.groups(conn, by)})
                 except actions.ActionError as e:
@@ -422,7 +421,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
             stamp = datetime.now().strftime("%Y%m%d")
             if name == "shipments.csv":
                 cols = ["booking_no", "bl_no", "liner", "pol", "pod", "country", "n_containers", "status", "vessel", "voyage", "etd_pol", "eta_pod",
-                        "eta_pod_original", "buyer", "latest_delivery", "penalty_per_day", "free_days", "last_sync"]
+                        "eta_pod_original", "last_sync"]
                 rows = _rows(conn.execute("SELECT * FROM bookings ORDER BY eta_pod"))
             elif name == "containers.csv":
                 cols = ["container_no", "booking_no", "liner", "pol", "pod", "size", "ctype", "status", "vessel", "voyage", "eta_pod", "pickup_lfd", "seal", "weight_kg"]

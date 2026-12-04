@@ -9,7 +9,6 @@
     "hub_wait_warn": 3,
     "hub_wait_crit": 6,
     "stale_hours": 24,
-    "penalty_buffer_days": 3,
     "free_time_warn_days": 2
   },
   "email": {

@@ -76,17 +76,16 @@ page(/^#\/add$/,'add',async quiet=>{
       <div id="scacBox" hidden><label for="a_scac">Line code (SCAC)</label><input id="a_scac" maxlength="5" placeholder="e.g. HDMU"></div>
       ${f('a_pod','Destination (Port, Country)','text','placeholder="Casablanca, Morocco"')}${f('a_n_containers','Number of containers','number','min="1" value="1"')}
       ${f('a_container_nos','Container numbers (optional, comma separated)','text','',1)}
-      ${f('a_buyer','Buyer')}${f('a_latest_delivery','Latest delivery date','date')}${f('a_penalty_per_day','Penalty per day late','number','min="0"')}${f('a_free_days','Free days at destination','number','min="0"')}
       <div class="full"><button class="btn pri">Add shipment</button></div></form></div></div>
     <div class="card"><h3>Import your report</h3><div class="pad"><div class="drop" id="drop"><p style="margin-top:0">Drop your Container Tracking Report here (.xlsx or .csv)</p><input type="file" id="file" accept=".xlsx,.csv"><p class="muted" style="font-size:12.5px;margin-bottom:0">Totals rows are skipped. Importing again updates existing shipments and never resets the first-seen ETA.</p></div>
-      <p><a href="/api/template.xlsx">Download the Excel template</a> with the columns that unlock plant, penalty and free-time alerts.</p><div id="impResult"></div></div></div></div>
+      <p><a href="/api/template.xlsx">Download the Excel template</a> with the columns the system reads.</p><div id="impResult"></div></div></div></div>
     <div class="card"><h3>Vendor tracking status<span class="r"><button class="btn sm" id="tSync">Refresh all from vendor</button></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Line</th><th>Vendor status</th><th>Registered</th><th>Last vendor check</th><th></th></tr></thead><tbody>
       ${tr.map(t=>`<tr class="${t.closed?'closed':''}"><td><a href="#/shipments/${t.id}">${esc(t.booking_no)}</a></td><td>${esc(t.liner||'')} <span class="muted mono">${esc(t.scac||'')}</span></td>
       <td>${t.closed?'<span class="tag">Stopped</span>':t.provider_ref?`<span class="tag ${t.status==='failed'?'crit':'ok'}">${esc(t.status||'tracking')}</span>`:'<span class="tag warn">Not registered yet</span>'}${t.failed_reason?'<span class="sub">'+esc(t.failed_reason)+'</span>':''}</td>
       <td>${fdt(t.registered_at)}</td><td>${t.last_sync?ago(t.last_sync):'never'}</td><td>${t.closed?'':`<button class="btn sm" data-sy="${t.id}">Refresh</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No shipments yet.</td></tr>'}</tbody></table></div></div>`);
   $('#a_liner').onchange=e=>{$('#scacBox').hidden=e.target.value!=='__other'};
   $('#addForm').onsubmit=async e=>{e.preventDefault();const g=k=>$('#a_'+k).value.trim();const other=g('liner')==='__other';
-    try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',pod:g('pod'),n_containers:g('n_containers'),container_nos:g('container_nos'),buyer:g('buyer'),latest_delivery:g('latest_delivery'),penalty_per_day:g('penalty_per_day'),free_days:g('free_days')});
+    try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',pod:g('pod'),n_containers:g('n_containers'),container_nos:g('container_nos')});
       toast('Added. Press "Refresh this shipment" to start tracking it.','good');location.hash='#/shipments/'+r.id}catch(x){toast(x.message,'bad')}};
   const send=async file=>{if(!file)return;$('#impResult').innerHTML='<span class="sp"></span> Reading '+esc(file.name);
     const buf=new Uint8Array(await file.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=0x8000)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));
@@ -126,7 +125,7 @@ const THR=[['plant_dwell_days','Days in plant before dispatch','Alert when cargo
   ['deviation_warn_nm','Ship off its route, warning (nm)','Distance from the planned sea-lane route of the current leg'],['deviation_crit_nm','Ship off its route, critical (nm)',''],
   ['slow_knots','Slow at sea below (knots)','A ship under way slower than this, away from any port'],['slow_hours','Slow at sea for (hours)','... for at least this long. Under 1 knot counts as stopped (critical)'],
   ['zone_alerts','Watch zone notices (1 = on, 0 = off)','Tell me when a ship enters the Red Sea, Hormuz, Black Sea or the piracy area'],
-  ['penalty_buffer_days','Delivery deadline buffer (days)','Warn when the ETA is this close to the deadline'],['free_time_warn_days','Free time warning (days left)','Warn when free days at the destination are about to end'],
+['free_time_warn_days','Last free day warning (days left)','Warn when the last free day at the destination is close'],
   ['stale_hours','No fresh data for (hours)','Warn when the vendor or line has gone quiet'],
   ['arrival_notice_days','Arrival notice starts (days before ETA)','A reminder every day from this many days before arrival until the cargo arrives'],['arrival_alert_hour','Arrival notice sent from (hour, 0 to 23)','The new day\'s notice is created from this local hour, so it reaches you in the morning'],
   ['arrival_radius_nm','Counts as arrived within (nautical miles)','When the ship\'s own AIS shows it this close to the port, slow or moored, before the line reports it'],

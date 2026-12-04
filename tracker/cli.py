@@ -168,27 +168,9 @@ def run(argv=None) -> int:
         conn.commit()
         print("saved booking %s (%s, code %s)" % (a.booking, a.liner.upper(), scac))
     elif a.cmd == "portal":
-        from .actions import add_booking, ActionError
-        prov = get_provider("timetocargo", cfg)
-        have = {r[0] for r in conn.execute("SELECT booking_no FROM bookings UNION SELECT bl_no FROM bookings WHERE bl_no IS NOT NULL")}
-        back = {v: k for k, v in __import__("tracker.providers.timetocargo", fromlist=["SCAC_MAP"]).SCAC_MAP.items() if k != v}
-        added = 0
-        for it in prov.list_portal():
-            if it["number"] in have:
-                continue
-            scac = back.get(it["scac"], it["scac"])
-            data = {"booking_no" if it["kind"] != "bl" else "booking_no": it["number"], "liner": (it["line"] or scac or "").upper(),
-                    "scac": scac, "pol": it["pol"], "pod": it["pod"], "n_containers": len(it["containers"]) or 1,
-                    "container_nos": ",".join(it["containers"]), "flow": "Export"}
-            if it["kind"] == "bl":
-                data["bl_no"] = it["number"]
-            try:
-                add_booking(conn, cfg, data)
-                added += 1
-                print("added %s (%s) %s -> %s" % (it["number"], data["liner"], it["pol"], it["pod"]))
-            except ActionError as e:
-                print("skipped %s: %s" % (it["number"], e))
-        print("added %d new shipment(s) from the portal" % added)
+        from . import portal
+        r = portal.import_new(conn, cfg, get_provider("timetocargo", cfg))
+        print("added %d new shipment(s) from the portal" % len(r["added"]))
     elif a.cmd == "sync":
         print(ingest.sync(conn, get_provider(a.provider or cfg.get("provider", "terminal49"), cfg)))
     elif a.cmd == "alerts":

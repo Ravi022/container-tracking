@@ -71,6 +71,13 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
         try:
             if d["sync"]:
                 try:
+                    if cfg.get("provider") == "timetocargo" and not dry_run:
+                        from . import portal
+                        result["portal"] = portal.import_new(conn, cfg, get_provider("timetocargo", cfg), log=log)
+                except Exception as e:                       # never stop the sync because the portal list failed
+                    result["portal_error"] = str(e)
+                    log("portal list failed: %s" % e)
+                try:
                     result["sync"] = ingest.sync(conn, get_provider(cfg.get("provider", "terminal49"), cfg))
                     if not dry_run:
                         st["last_sync"] = iso(now)

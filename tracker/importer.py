@@ -1,7 +1,7 @@
 """Reads the Container Tracking Report (Excel or CSV) into the database.
 
 The column names match your current report. Extra optional columns unlock more features:
-  B/L No, Container Nos, Buyer, Latest Delivery Date, Penalty Per Day, Free Days, POL
+  B/L No, Container Nos, POL
 Rows like "ABIDJAN, IVORY COAST Total" and "Grand Total" are skipped automatically.
 Importing the same file again updates existing bookings and never resets the original ETA/ETD.
 """
@@ -28,14 +28,11 @@ ALIASES = {
     "1stremarks": "remark1", "2ndremarks": "remark2",
     "blno": "bl_no", "bl": "bl_no", "billoflading": "bl_no", "blnumber": "bl_no",
     "containernos": "container_nos", "containernumbers": "container_nos", "containerno": "container_nos",
-    "buyer": "buyer", "customer": "buyer", "consignee": "buyer",
-    "latestdeliverydate": "latest_delivery", "deliverydeadline": "latest_delivery", "lastdeliverydate": "latest_delivery",
-    "penaltyperday": "penalty_per_day", "penaltyday": "penalty_per_day",
-    "freedays": "free_days", "pol": "pol", "portofloading": "pol",
+    "pol": "pol", "portofloading": "pol",
 }
 STATUS_MAP = {"midsea": "Mid Sea", "atpol": "At POL", "byrailmovement": "By Rail", "byrail": "By Rail",
               "atpod": "At POD", "delivered": "Delivered", "atplant": "At plant"}
-DATE_FIELDS = ("plant_gate_in", "plant_dispatch", "etd_pol", "eta_pod", "latest_delivery")
+DATE_FIELDS = ("plant_gate_in", "plant_dispatch", "etd_pol", "eta_pod")
 DATE_FORMATS = ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%d/%m/%y", "%d-%b-%Y", "%d %b %Y")
 
 
@@ -103,7 +100,7 @@ def parse_report(rows: Iterable[List[Any]]) -> Tuple[List[Dict[str, Any]], List[
             last_pod = str(rec["pod_raw"])
         port, country = split_pod(last_pod)
         b: Dict[str, Any] = {"booking_no": bk, "pod": port, "country": country}
-        for k in ("bl_no", "liner", "buyer", "remark1", "remark2", "pol"):
+        for k in ("bl_no", "liner", "remark1", "remark2", "pol"):
             if rec.get(k) is not None:
                 b[k] = str(rec[k]).strip()
         for k in DATE_FIELDS:
@@ -112,7 +109,7 @@ def parse_report(rows: Iterable[List[Any]]) -> Tuple[List[Dict[str, Any]], List[
                 if d is None:
                     warnings.append("row %d: could not read date '%s' in %s" % (n, rec[k], k))
                 b[k] = d
-        for k, cast in (("n_containers", int), ("transit_days", int), ("free_days", int), ("penalty_per_day", float)):
+        for k, cast in (("n_containers", int), ("transit_days", int)):
             if k in rec:
                 try:
                     b[k] = cast(float(str(rec[k]).replace(",", "")))
