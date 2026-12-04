@@ -123,8 +123,14 @@ def parse_report(rows: Iterable[List[Any]]) -> Tuple[List[Dict[str, Any]], List[
     return out, warnings
 
 
+KEEP_FROM_REPORT = ("booking_no", "liner", "bl_no", "container_nos")
+
+
 def import_file(conn, path: str, scac_map: Dict[str, str]) -> Dict[str, int]:
     bookings, warnings = parse_report(read_rows(path))
+    # The report is only used to collect booking numbers. Status, dates, ports, remarks and container counts typed in it are not
+    # facts from the shipping line, so they are dropped: only the vendor's data may fill those.
+    bookings = [{k: v for k, v in b.items() if k in KEEP_FROM_REPORT} for b in bookings]
     now = iso(datetime.now())
     added = updated = 0
     for b in bookings:
@@ -136,34 +142,17 @@ def import_file(conn, path: str, scac_map: Dict[str, str]) -> Dict[str, int]:
             vals["scac"] = scac
         vals["updated_at"] = now
         if row is None:
-            vals["eta_pod_original"] = vals.get("eta_pod")
-            vals["etd_pol_original"] = vals.get("etd_pol")
-            vals.setdefault("pol", "Kolkata")
             cols = ", ".join(vals)
             conn.execute("INSERT INTO bookings(%s) VALUES (%s)" % (cols, ",".join("?" * len(vals))), list(vals.values()))
             added += 1
         else:
-            if row["eta_pod_original"] is None and vals.get("eta_pod"):
-                vals["eta_pod_original"] = vals["eta_pod"]
-            if row["etd_pol_original"] is None and vals.get("etd_pol"):
-                vals["etd_pol_original"] = vals["etd_pol"]
             conn.execute("UPDATE bookings SET %s WHERE id=?" % ", ".join("%s=?" % k for k in vals),
                          list(vals.values()) + [row["id"]])
             updated += 1
         bid = conn.execute("SELECT id FROM bookings WHERE booking_no=?", (b["booking_no"],)).fetchone()["id"]
         for c in b.get("container_nos", []):
             conn.execute("INSERT OR IGNORE INTO containers(booking_id, container_no) VALUES (?,?)", (bid, c))
-        _plant_events(conn, bid, b)
     conn.commit()
     for w in warnings:
         print("warning:", w)
     return {"added": added, "updated": updated, "warnings": len(warnings)}
-
-
-def _plant_events(conn, bid: int, b: Dict[str, Any]) -> None:
-    """Factory-side dates from the report become events, so they appear on the same timeline."""
-    for key, etype in (("plant_gate_in", "PLANT_GATE_IN"), ("plant_dispatch", "PLANT_DISPATCH")):
-        d = b.get(key)
-        if d:
-            conn.execute("INSERT OR IGNORE INTO events(booking_id, container_no, source, type, location, ts, planned)"
-                         " VALUES (?,?,?,?,?,?,0)", (bid, "", "report", etype, "Plant", iso(d)))

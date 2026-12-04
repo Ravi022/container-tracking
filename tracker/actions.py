@@ -11,9 +11,8 @@ from typing import Dict, Optional
 from .db import iso
 from .importer import import_file, split_pod, to_date
 
-EDITABLE = {"bl_no": str, "group_name": str, "pod": str, "country": str, "pol": str, "remark1": str, "remark2": str,
-            "n_containers": int,
-            "plant_gate_in": "date", "plant_dispatch": "date"}
+# Only these are typed by hand. Status, ports, dates and the number of containers come from the shipping line, never from here.
+EDITABLE = {"bl_no": str, "group_name": str, "remark1": str, "remark2": str}
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 THRESHOLD_LIMITS = {"plant_dwell_days": (1, 60), "plant_to_sail_days": (1, 60), "eta_slip_warn": (1, 30), "eta_slip_crit": (1, 60),
                     "hub_wait_warn": (1, 30), "hub_wait_crit": (1, 60), "stale_hours": (1, 168),

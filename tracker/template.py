@@ -1,110 +1,55 @@
-"""Builds the Excel template the team fills in. Column names match what the importer reads."""
+"""Builds the Excel template the team fills in. It only collects NUMBERS to track.
+
+Everything else (status, ports, dates, vessel, container count) comes from the shipping line through the tracking vendor.
+Anything typed into other columns of an old report is ignored by the importer.
+"""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-
-# (header, level, example, why)   level: R = required, B = needed for best results, O = optional
+# (header, level, example, why)   level: R = required, B = helps tracking
 COLUMNS = [
-    ("Country / POD", "R", "ABIDJAN, IVORY COAST", "Destination port and country. Leave blank to repeat the row above."),
     ("Booking No", "R", "280532708", "One row per booking. Must be unique."),
-    ("No of CNTR", "R", 10, "Number of containers on this booking."),
     ("Liner", "R", "MAERSK", "Shipping line name as you write it today."),
-    ("Status", "O", "Mid Sea", "At plant / By Rail / At POL / Mid Sea / Transshipment / At POD / Delivered. The system updates it automatically once tracking works."),
-    ("B/L No", "B", "MAEU123456789", "Bill of Lading number including the line's prefix. The single most important column for live tracking."),
-    ("Container Nos", "B", "MSKU1234567, MSKU7654321", "Separate with commas. Fill when known (usually after gate-in at port)."),
-    ("GATE IN FACTORY", "R", "01/11/2026", "Date as DD/MM/YYYY."),
-    ("DISPATCH FROM PLANT", "R", "03/11/2026", "Date as DD/MM/YYYY."),
-    ("Days in Plant", "O", "=formula", "Calculated for you. Do not type."),
-    ("POL", "O", "Kolkata", "Port of loading. Blank means Kolkata."),
-    ("ETD POL", "R", "18/11/2026", "Planned sailing date from the port of loading."),
-    ("Diff Plant to Sailing", "O", "=formula", "Calculated for you. Do not type."),
-    ("ETA POD", "R", "23/12/2026", "Planned arrival date at the destination port."),
-    ("Transit Time (Days)", "O", 35, "Planned days at sea."),
-    ("1st REMARKS", "O", "Departed Colombo on 27 Nov", "Your own notes. The system adds its own alerts separately."),
-    ("2nd REMARKS", "O", "", "More notes."),
+    ("B/L No", "B", "MAEU123456789", "Bill of Lading number including the line's prefix, if you have it."),
+    ("Container Nos", "B", "MSKU1234567, MSKU7654321", "Separate with commas, if you have them."),
 ]
-STATUSES = ["At plant", "By Rail", "At POL", "Mid Sea", "Transshipment", "At POD", "Delivered"]
 
 
 def build(path: str) -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
-    from openpyxl.worksheet.datavalidation import DataValidation
 
-    fills = {"R": PatternFill("solid", fgColor="1F2A44"), "B": PatternFill("solid", fgColor="1F4FD8"),
-             "O": PatternFill("solid", fgColor="6B7686")}
+    fills = {"R": PatternFill("solid", fgColor="1F2A44"), "B": PatternFill("solid", fgColor="1F4FD8")}
     white = Font(bold=True, color="FFFFFF")
     thin = Side(style="thin", color="C9D1DE")
     box = Border(left=thin, right=thin, top=thin, bottom=thin)
-    idx = {c[0]: i + 1 for i, c in enumerate(COLUMNS)}
-    L = lambda name: get_column_letter(idx[name])
-
     wb = Workbook()
     ws = wb.active
     ws.title = "Tracking Report"
     ws2 = wb.create_sheet("How to fill")
-    ws3 = wb.create_sheet("Example")
-
-    def header(sheet):
-        for i, (h, lvl, _, _) in enumerate(COLUMNS, start=1):
-            c = sheet.cell(row=1, column=i, value=h)
-            c.fill, c.font, c.border = fills[lvl], white, box
-            c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
-            sheet.column_dimensions[get_column_letter(i)].width = max(14, min(30, len(h) + 6))
-        sheet.row_dimensions[1].height = 34
-        sheet.freeze_panes = "C2"
-
-    # main sheet: headers only, formulas for the two calculated columns
-    header(ws)
-    for r in range(2, 302):
-        ws.cell(row=r, column=idx["Days in Plant"], value='=IF(AND(%s%d<>"",%s%d<>""),%s%d-%s%d,"")' % (
-            L("GATE IN FACTORY"), r, L("DISPATCH FROM PLANT"), r, L("DISPATCH FROM PLANT"), r, L("GATE IN FACTORY"), r))
-        ws.cell(row=r, column=idx["Diff Plant to Sailing"], value='=IF(AND(%s%d<>"",%s%d<>""),%s%d-%s%d,"")' % (
-            L("ETD POL"), r, L("DISPATCH FROM PLANT"), r, L("ETD POL"), r, L("DISPATCH FROM PLANT"), r))
-        for name in ("GATE IN FACTORY", "DISPATCH FROM PLANT", "ETD POL", "ETA POD", "Latest Delivery Date"):
-            ws.cell(row=r, column=idx[name]).number_format = "DD/MM/YYYY"
-        for name in ("Booking No", "B/L No"):
-            ws.cell(row=r, column=idx[name]).number_format = "@"
-    dv = DataValidation(type="list", formula1='"%s"' % ",".join(STATUSES), allow_blank=True, showErrorMessage=False)
-    ws.add_data_validation(dv)
-    dv.add("%s2:%s301" % (L("Status"), L("Status")))
-
-    # instructions
-    ws2["A1"], ws2["A2"] = "Colour of the header shows how important a column is", ""
+    for i, (h, lvl, _, _) in enumerate(COLUMNS, start=1):
+        c = ws.cell(row=1, column=i, value=h)
+        c.fill, c.font, c.border = fills[lvl], white, box
+        c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
+        ws.column_dimensions[get_column_letter(i)].width = 30
+        for r in range(2, 302):
+            ws.cell(row=r, column=i).number_format = "@"
+    ws.row_dimensions[1].height = 30
+    ws.freeze_panes = "A2"
+    ws2["A1"] = "This sheet only collects the numbers to track"
     ws2["A1"].font = Font(bold=True, size=13)
-    for row, (lvl, text) in enumerate([("R", "Dark navy: required. The system cannot work without it."),
-                                       ("B", "Blue: needed for live tracking."),
-                                       ("O", "Grey: optional or calculated.")], start=2):
-        ws2.cell(row=row, column=1, value=text).fill = fills[lvl]
-        ws2.cell(row=row, column=1).font = white
-    ws2["A6"] = "Rules"
-    ws2["A6"].font = Font(bold=True, size=13)
-    for i, t in enumerate(["One row per booking, not per container.",
-                           "Dates as DD/MM/YYYY.",
-                           "Do not add Total or Grand Total rows. The system counts for you.",
-                           "Do not merge cells. If the destination is the same as the row above, leave Country / POD blank.",
-                           "Do not rename the headers."], start=7):
+    for i, t in enumerate(["Status, ports, dates, vessel and number of containers are NOT typed here: they come from the shipping line.",
+                           "One row per booking, not per container.",
+                           "Do not add Total rows or merge cells."], start=2):
         ws2.cell(row=i, column=1, value="- " + t)
-    r0 = 14
     for j, h in enumerate(["Column", "Need", "What to write", "Example"], start=1):
-        c = ws2.cell(row=r0, column=j, value=h)
+        c = ws2.cell(row=6, column=j, value=h)
         c.font, c.fill = white, fills["R"]
-    need = {"R": "Required", "B": "Needed", "O": "Optional"}
-    for i, (h, lvl, ex, why) in enumerate(COLUMNS, start=r0 + 1):
+    for i, (h, lvl, ex, why) in enumerate(COLUMNS, start=7):
         ws2.cell(row=i, column=1, value=h).font = Font(bold=True)
-        ws2.cell(row=i, column=2, value=need[lvl])
+        ws2.cell(row=i, column=2, value="Required" if lvl == "R" else "Helps")
         ws2.cell(row=i, column=3, value=why).alignment = Alignment(wrap_text=True, vertical="top")
-        ws2.cell(row=i, column=4, value=str(ex) if str(ex).startswith("=") is False else "")
+        ws2.cell(row=i, column=4, value=ex)
     for col, w in zip("ABCD", (60, 11, 70, 30)):
         ws2.column_dimensions[col].width = w
-
-    # example sheet (separate so it is never imported by mistake)
-    header(ws3)
-    d = lambda n: (datetime(2026, 11, 1) + timedelta(days=n)).strftime("%d/%m/%Y")
-    ws3.append(["ABIDJAN, IVORY COAST", "280532708", 10, "MAERSK", "Mid Sea", "MAEU123456789", "MSKU1234567, MSKU7654321",
-                d(0), d(2), "", "Kolkata", d(17), "", d(52), 35, "Departed Colombo", ""])
-    ws3.append(["", "281394165", 5, "MAERSK", "Mid Sea", "", "", d(1), d(3), "", "Kolkata", d(18), "", d(53), 35, "", ""])
-    ws3.append(["SOUTHAMPTON, U.K.", "CCUG25311600", 8, "ONE", "At POL", "", "", d(10), "", "", "Kolkata", d(30), "", d(66), 36,
-                "Waiting for dispatch from plant", ""])
     wb.save(path)

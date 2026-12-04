@@ -53,7 +53,7 @@ def refresh_alerts(conn, now: datetime, thresholds: Dict) -> Dict[str, int]:
 
 
 def _route(b) -> str:
-    return "%s to %s" % (b["pol"] or "Kolkata", b["pod"] or "?")
+    return "%s to %s" % (b["pol"] or "?", b["pod"] or "?")
 
 
 def _rows(conn, status_sql: str):

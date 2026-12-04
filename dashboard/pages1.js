@@ -101,10 +101,10 @@ const TABS=[['overview','Overview'],['containers','Containers'],['events','Event
 const dateVal=s=>s?String(s).slice(0,10):'';
 function editDialog(b,after){
   const f=(id,label,val,type='text',full)=>`<div class="${full?'full':''}"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val==null?'':val)}"></div>`;
-  modal('Edit shipment '+b.booking_no,`<div class="form">${f('e_bl_no','B/L number',b.bl_no)}${f('e_group_name','Group / order (to share several shipments together)',b.group_name)}${f('e_pol','Port of loading',b.pol)}${f('e_pod','Destination',b.pod)}
-    ${f('e_n_containers','Number of containers',b.n_containers,'number')}    ${f('e_plant_gate_in','Gate-in at plant',dateVal(b.plant_gate_in),'date')}${f('e_plant_dispatch','Dispatch from plant',dateVal(b.plant_dispatch),'date')}
+  modal('Edit shipment '+b.booking_no,`<div class="form">${f('e_bl_no','B/L number',b.bl_no)}${f('e_group_name','Group / order (to share several shipments together)',b.group_name)}
+    
     ${f('e_remark1','Remark 1',b.remark1,'text',1)}${f('e_remark2','Remark 2',b.remark2,'text',1)}</div>`,
-    {onOk:async v=>{const d={};['bl_no','group_name','pol','pod','n_containers','plant_gate_in','plant_dispatch','remark1','remark2'].forEach(k=>d[k]=$('#e_'+k,v).value);
+    {onOk:async v=>{const d={};['bl_no','group_name','remark1','remark2'].forEach(k=>d[k]=$('#e_'+k,v).value);
       await post('/api/bookings/'+b.id+'/update',d);toast('Saved','good');after()}});
 }
 page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
@@ -161,7 +161,7 @@ function detOverview(d,open){
       <div><span>Shipping line</span>${esc(b.liner||'')} <span class="muted">${esc(b.scac||'')}</span></div><div><span>Current vessel</span>${esc(b.vessel||'n/a')} ${esc(b.voyage||'')}</div>
       <div><span>Vessel IMO</span>${esc(b.vessel_imo||'n/a')}</div><div><span>Transshipment</span>${esc(b.hub||'None seen')}</div>
       <div><span>Last event</span>${fdt(b.last_event_ts)}</div><div><span>Last vendor update</span>${fdt(b.last_sync)}</div>
-      <div><span>Shipping line checked</span>${fdt(b.line_checked_at)}</div>      <div><span>Plant gate-in / dispatch</span>${fd(b.plant_gate_in)} / ${fd(b.plant_dispatch)}</div></div>
+      <div><span>Shipping line checked</span>${fdt(b.line_checked_at)}</div>      </div>
       ${b.remark1||b.remark2?`<p style="margin-bottom:0"><span class="muted">Remarks:</span> ${esc(b.remark1||'')} ${esc(b.remark2||'')}</p>`:''}</div></div>
     <div class="card"><h3>Where is it now<span class="r"><a href="#/shipments/${b.id}/map">Show on map</a></span></h3><div class="pad">${p?`<div class="kv"><div><span>Position</span>${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}</div><div><span>Source</span>${p.source==='ais'?`<span class="tag ok">${esc(srcName(p.src))}</span> <span class="muted">${ageTxt(p.age_h)} old</span>`:'<span class="tag warn">Estimated</span>'}</div>
       ${p.leg?`<div><span>Leg</span>${esc(p.leg)}</div>`:''}${p.nm_left?`<div><span>Distance to go</span>about ${num(p.nm_left)} nm</div>`:''}${p.speed!=null?`<div><span>${p.source==='ais'?'Speed':'Average speed needed'}</span>${p.speed} knots</div>`:''}

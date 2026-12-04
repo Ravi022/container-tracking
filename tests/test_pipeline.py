@@ -47,6 +47,12 @@ class PipelineTests(unittest.TestCase):
         make_sample(os.path.join(self.tmp, "s.csv"))
         import_file(self.conn, os.path.join(self.tmp, "s.csv"), self.cfg["_scac"])
 
+    def test_report_only_gives_numbers_not_status_or_dates(self):
+        rows = self.conn.execute("SELECT status, etd_pol, eta_pod, plant_gate_in, plant_dispatch, remark1, transit_days, pol FROM bookings").fetchall()
+        self.assertTrue(rows)
+        self.assertTrue(all(all(v is None for v in r) for r in rows))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 0)
+
     def test_reimport_keeps_original_eta(self):
         first = self.conn.execute("SELECT eta_pod_original FROM bookings WHERE booking_no='SAMPLE-1001'").fetchone()[0]
         self.conn.execute("UPDATE bookings SET eta_pod=?", (iso(datetime.now() + timedelta(days=99)),))
@@ -57,6 +63,9 @@ class PipelineTests(unittest.TestCase):
     def test_sync_and_alert_dedupe(self):
         stats = ingest.sync(self.conn, MockProvider())
         self.assertEqual(stats["errors"], 0)
+        self.conn.execute("UPDATE bookings SET eta_pod_original=?, eta_pod=?, status='Mid Sea'",    # a vessel delay reported by the vendor
+                          (iso(datetime.now() + timedelta(days=10)), iso(datetime.now() + timedelta(days=25))))
+        self.conn.commit()
         a = alerts.refresh_alerts(self.conn, datetime.now(), {})
         self.assertGreater(a["new"], 0)
         again = alerts.refresh_alerts(self.conn, datetime.now(), {})

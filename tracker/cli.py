@@ -164,7 +164,7 @@ def run(argv=None) -> int:
         conn.execute("INSERT INTO bookings(booking_no, bl_no, liner, scac, pol, pod, country, n_containers, updated_at)"
                      " VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(booking_no) DO UPDATE SET bl_no=COALESCE(excluded.bl_no,bl_no),"
                      " liner=excluded.liner, scac=excluded.scac, pod=COALESCE(excluded.pod,pod), n_containers=excluded.n_containers",
-                     (a.booking, a.bl, a.liner.upper(), scac, "Kolkata", port or None, country or None, a.containers, iso(datetime.now())))
+                     (a.booking, a.bl, a.liner.upper(), scac, None, port or None, country or None, a.containers, iso(datetime.now())))
         conn.commit()
         print("saved booking %s (%s, code %s)" % (a.booking, a.liner.upper(), scac))
     elif a.cmd == "portal":

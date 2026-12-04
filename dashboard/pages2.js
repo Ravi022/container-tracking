@@ -69,15 +69,14 @@ page(/^#\/add$/,'add',async quiet=>{
   const [st,tr]=await Promise.all([api('/api/settings'),api('/api/tracking')]);
   const lines=Object.keys(st.scac_map||{});
   const f=(id,label,type='text',extra='',full)=>`<div class="${full?'full':''}"><label for="${id}">${label}</label><input id="${id}" type="${type}" ${extra}></div>`;
-  setView(`<h2 class="pg">Add / Import</h2><p class="pgsub">Add one shipment by hand or load your whole tracking report. New shipments are registered with the vendor when you refresh.</p>
+  setView(`<h2 class="pg">Add / Import</h2><p class="pgsub">Add a booking number or load your report. Only the numbers are used: status, ports, dates and container counts come from the shipping line. New shipments are registered with the vendor when you refresh.</p>
     <div class="grid2"><div class="card"><h3>Add one shipment</h3><div class="pad"><form id="addForm" class="form">
       ${f('a_booking_no','Booking number *','text','required')}${f('a_bl_no','B/L number (more reliable, optional)')}
       <div><label for="a_liner">Shipping line *</label><select id="a_liner">${lines.map(l=>`<option>${esc(l)}</option>`).join('')}<option value="__other">Other (enter code)</option></select></div>
       <div id="scacBox" hidden><label for="a_scac">Line code (SCAC)</label><input id="a_scac" maxlength="5" placeholder="e.g. HDMU"></div>
-      ${f('a_pod','Destination (Port, Country)','text','placeholder="Casablanca, Morocco"')}${f('a_n_containers','Number of containers','number','min="1" value="1"')}
       ${f('a_container_nos','Container numbers (optional, comma separated)','text','',1)}
       <div class="full"><button class="btn pri">Add shipment</button></div></form></div></div>
-    <div class="card"><h3>Import your report</h3><div class="pad"><div class="drop" id="drop"><p style="margin-top:0">Drop your Container Tracking Report here (.xlsx or .csv)</p><input type="file" id="file" accept=".xlsx,.csv"><p class="muted" style="font-size:12.5px;margin-bottom:0">Totals rows are skipped. Importing again updates existing shipments and never resets the first-seen ETA.</p></div>
+    <div class="card"><h3>Import your report</h3><div class="pad"><div class="drop" id="drop"><p style="margin-top:0">Drop your Container Tracking Report here (.xlsx or .csv)</p><input type="file" id="file" accept=".xlsx,.csv"><p class="muted" style="font-size:12.5px;margin-bottom:0">Totals rows are skipped. Only booking, line, B/L and container numbers are read; everything else in the file is ignored.</p></div>
       <p><a href="/api/template.xlsx">Download the Excel template</a> with the columns the system reads.</p><div id="impResult"></div></div></div></div>
     <div class="card"><h3>Vendor tracking status<span class="r"><button class="btn sm" id="tSync">Refresh all from vendor</button></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Line</th><th>Vendor status</th><th>Registered</th><th>Last vendor check</th><th></th></tr></thead><tbody>
       ${tr.map(t=>`<tr class="${t.closed?'closed':''}"><td><a href="#/shipments/${t.id}">${esc(t.booking_no)}</a></td><td>${esc(t.liner||'')} <span class="muted mono">${esc(t.scac||'')}</span></td>
@@ -85,7 +84,7 @@ page(/^#\/add$/,'add',async quiet=>{
       <td>${fdt(t.registered_at)}</td><td>${t.last_sync?ago(t.last_sync):'never'}</td><td>${t.closed?'':`<button class="btn sm" data-sy="${t.id}">Refresh</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No shipments yet.</td></tr>'}</tbody></table></div></div>`);
   $('#a_liner').onchange=e=>{$('#scacBox').hidden=e.target.value!=='__other'};
   $('#addForm').onsubmit=async e=>{e.preventDefault();const g=k=>$('#a_'+k).value.trim();const other=g('liner')==='__other';
-    try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',pod:g('pod'),n_containers:g('n_containers'),container_nos:g('container_nos')});
+    try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',container_nos:g('container_nos')});
       toast('Added. Press "Refresh this shipment" to start tracking it.','good');location.hash='#/shipments/'+r.id}catch(x){toast(x.message,'bad')}};
   const send=async file=>{if(!file)return;$('#impResult').innerHTML='<span class="sp"></span> Reading '+esc(file.name);
     const buf=new Uint8Array(await file.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=0x8000)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));

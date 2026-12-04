@@ -111,6 +111,9 @@ def _store(conn, b, res, provider, now) -> None:
         conn.execute("INSERT INTO routes(booking_id, container_no, geojson, fetched_at) VALUES (?,?,?,?)"
                      " ON CONFLICT(booking_id, container_no) DO UPDATE SET geojson=excluded.geojson, fetched_at=excluded.fetched_at",
                      (b["id"], cno, json.dumps(gj), iso(now)))
+    pod_port = res.ports.get(res.pod_locode) if res.pod_locode else None
+    if pod_port and pod_port.get("country"):
+        conn.execute("UPDATE bookings SET country=? WHERE id=?", (pod_port["country"], b["id"]))   # country from the vendor, not from the report
     events = [dict(r) for r in conn.execute("SELECT * FROM events WHERE booking_id=? ORDER BY ts", (b["id"],))]
     state = derive_state(events)
     hub = next((e["location"] for e in events if e["type"] == ARRIVED_TS and e["location"]), None)
@@ -125,8 +128,8 @@ def _store(conn, b, res, provider, now) -> None:
         " status=?, status_source=?, hub=COALESCE(?,hub), shipment_info=?, line_checked_at=?, tracking_stopped=?, routing_enabled=?,"
         " last_sync=?, last_event_ts=?, closed=?, updated_at=? WHERE id=?",
         (eta, etd, iso(res.eta_pod_original), iso(res.etd_pol_original or res.etd_pol), res.pol, res.pod, res.pol_locode, res.pod_locode,
-         res.vessel or None, res.vessel_imo, res.voyage or None, res.provider_ref, state or b["status"],
-         provider.name if state else b["status_source"], hub or None, json.dumps(res.shipment_info, default=str),
+         res.vessel or None, res.vessel_imo, res.voyage or None, res.provider_ref, state or None,
+         provider.name if state else None, hub or None, json.dumps(res.shipment_info, default=str),
          iso(res.line_checked_at), res.tracking_stopped,
          None if res.routing_enabled is None else int(res.routing_enabled),
          iso(now), last_ev, int(state == "Delivered"), iso(now), b["id"]))
