@@ -276,3 +276,11 @@ shows when the line and the AIS differ by 6 hours or more.
 With `"provider": "timetocargo"`, every sync cycle first asks your TimeToCargo account for its shipment list (not billed) and adds
 any booking, B/L or container we do not have yet, with its line, route and container numbers. Run it by hand with
 `python3 -m tracker portal`. Buyer, penalty and free-days fields were removed; the last free day from the vendor still raises alerts.
+
+## Ships without numbers ("needs ship number")
+
+TimeToCargo names the ship but gives no IMO or MMSI, and live positions need both. When a shipment moves to a ship whose numbers are
+unknown, the Overview shows an "Action needed" banner, the Shipments list tags the shipment "needs ship number", and the Vessels page
+lists the ship with two boxes. Type the 7-digit IMO and 9-digit MMSI and press "Check and save": the IMO check digit is verified,
+the pair is confirmed with the position service (one call), and nothing is saved if it belongs to a different ship. The numbers are
+stored in `config.json` under providers > timetocargo > vessel_ids and used from then on. The same list is at `/api/vessels/missing`.

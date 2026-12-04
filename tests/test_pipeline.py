@@ -682,6 +682,51 @@ class ShareTests(unittest.TestCase):
         self.assertEqual(sharing.get(self.conn, r["id"])["views"], 2)
 
 
+class VesselIdTests(unittest.TestCase):
+    class FakeClient:
+        def __init__(self, name): self.name = name
+        def position(self, imo, mmsi, **kw):
+            return ({"name": self.name}, {}) if self.name else (None, {})
+
+    def setUp(self):
+        import json
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        self.cfg = {"_path": os.path.join(self.tmp, "config.json")}
+        with open(self.cfg["_path"], "w") as f:
+            json.dump({"providers": {"timetocargo": {}}}, f)
+        for i, (no, ship, st) in enumerate([("B1", "NEW STAR", "Mid Sea"), ("B2", "NEW STAR", "Mid Sea"), ("B3", "DONE SHIP", "At POD"), ("B4", "", "Mid Sea")], 1):
+            self.conn.execute("INSERT INTO bookings(id, booking_no, liner, vessel, status, closed) VALUES (?,?,?,?,?,0)", (i, no, "ONE", ship, st))
+        self.conn.commit()
+
+    def test_lists_only_untracked_ships_on_sailing_shipments(self):
+        from tracker import vesselids
+        m = vesselids.missing(self.conn)
+        self.assertEqual([(x["name"], x["bookings"]) for x in m], [("NEW STAR", ["B1", "B2"])])      # arrived and nameless ones are not listed
+
+    def test_check_digit_and_lengths(self):
+        from tracker import vesselids
+        self.assertTrue(vesselids.imo_ok("9245770"))
+        self.assertFalse(vesselids.imo_ok("9245771"))
+        for bad_imo, bad_mmsi in (("9245771", "220164000"), ("9245770", "22016400")):
+            with self.assertRaises(actions.ActionError):
+                vesselids.save(self.conn, self.cfg, "NEW STAR", bad_imo, bad_mmsi, verify=False)
+
+    def test_wrong_ship_is_not_saved_and_right_ship_is(self):
+        import json
+        from tracker import vesselids
+        with self.assertRaises(actions.ActionError):
+            vesselids.save(self.conn, self.cfg, "NEW STAR", "9245770", "220164000", client=self.FakeClient("OTHER SHIP"))
+        with self.assertRaises(actions.ActionError):
+            vesselids.save(self.conn, self.cfg, "NEW STAR", "9245770", "220164000", client=self.FakeClient(None))
+        self.assertEqual(vesselids.missing(self.conn)[0]["name"], "NEW STAR")
+        r = vesselids.save(self.conn, self.cfg, "New Star", "IMO 9245770", "220164000", client=self.FakeClient("NEW STAR"))
+        self.assertEqual((r["imo"], r["shipments"]), ("9245770", 2))
+        self.assertEqual(vesselids.missing(self.conn), [])
+        with open(self.cfg["_path"]) as f:
+            self.assertEqual(json.load(f)["providers"]["timetocargo"]["vessel_ids"]["NEW STAR"], {"imo": "9245770", "mmsi": "220164000"})
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

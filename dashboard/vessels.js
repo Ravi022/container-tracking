@@ -83,7 +83,7 @@ function quotaCard(a){
     <p class="muted" style="font-size:12.5px;margin:12px 0 0">The gap stretches by itself so the calls last until the period ends. Asking for something not newer than an hour is free.</p></div></div>`;
 }
 page(/^#\/vessels$/,'vessels',async quiet=>{
-  const [r,cmp]=await Promise.all([api('/api/vessels'),api('/api/eta-compare')]);const vs=r.vessels;
+  const [r,cmp,ms]=await Promise.all([api('/api/vessels'),api('/api/eta-compare'),api('/api/vessels/missing')]);const vs=r.vessels;
   const act=vs.filter(v=>v.active),oth=vs.filter(v=>!v.active&&v.lat!=null);
   const row=v=>`<tr><td><b>${esc(v.name)}</b><span class="sub mono">IMO ${esc(v.imo)}</span></td><td>${v.bookings.map(x=>`<span class="mono">${esc(x)}</span>`).join('<br>')||'<span class="muted">none open</span>'}</td>
     <td>${v.lat!=null?`<span class="tag ${ageClass(v.age_h)}">${ageTxt(v.age_h)} ago</span><span class="sub">${esc(srcName(v.pos_src))}</span>`:'<span class="muted">No position</span>'}</td>
@@ -94,18 +94,35 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
   setView(`<h2 class="pg">Vessels</h2><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
-    ${quotaCard(r.api)}${etaCompareCard(cmp)}
+    ${missingCard(ms.ships)}${quotaCard(r.api)}${etaCompareCard(cmp)}
     <div class="card"><h3>Ships carrying open shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
     ${oth.length?`<div class="card"><h3>Other ships seen before (${oth.length})</h3><div class="wrap"><table>${head}<tbody>${oth.map(row).join('')}</tbody></table></div></div>`:''}
     <div class="bar"><a class="btn" href="/api/export/vessel_positions.csv">Export all stored positions CSV</a></div>`);
+  $$('[data-ship-save]').forEach(b=>b.onclick=async()=>{const row=b.closest('tr'),n=b.dataset.shipSave;
+    const imo=$('.sh-imo',row).value.trim(),mmsi=$('.sh-mmsi',row).value.trim();
+    b.disabled=true;b.textContent='Checking...';
+    try{const x=await post('/api/vessels/ids',{name:n,imo,mmsi});toast(n+' saved'+(x.confirmed_as?' (confirmed as '+x.confirmed_as+')':'')+'. It is tracked from the next refresh.','good');route(true)}
+    catch(e){toast(e.message,'bad');b.disabled=false;b.textContent='Check and save'}});
 });
+
+/* ships on open shipments that have no IMO/MMSI yet: they cannot be tracked until someone adds the numbers */
+function missingCard(ships){
+  if(!ships.length)return `<div class="card"><div class="pad" style="display:flex;gap:10px;align-items:center"><span class="tag ok">All set</span><span class="muted">Every ship on an open shipment has its IMO and MMSI, so each can be tracked.</span></div></div>`;
+  return `<div class="card" style="border-color:var(--warn)"><h3>Ships that cannot be tracked yet (${ships.length})<span class="r muted" style="font-size:12.5px">add their numbers once and they are tracked from then on</span></h3>
+    <p class="muted" style="margin:0 14px 8px;font-size:12.5px">The container vendor gives the ship's name only. Find the IMO (7 digits) and MMSI (9 digits) for this exact ship, for example on a ship-tracking website, and type them in. They are checked against the position service before they are saved, and nothing is saved if they belong to another ship.</p>
+    <div class="wrap"><table><thead><tr><th>Ship</th><th>Shipments</th><th>IMO</th><th>MMSI</th><th></th></tr></thead><tbody>
+    ${ships.map(s=>`<tr><td><b>${esc(s.name)}</b><span class="sub">${s.voyage?'voyage '+esc(s.voyage):''}</span></td><td>${s.bookings.map(x=>`<span class="mono">${esc(x)}</span>`).join('<br>')}</td>
+      <td><input class="sh-imo" inputmode="numeric" maxlength="7" placeholder="9245770" value="${esc(s.imo_hint||'')}" style="width:110px"></td>
+      <td><input class="sh-mmsi" inputmode="numeric" maxlength="9" placeholder="220164000" style="width:130px"></td>
+      <td><button class="btn sm pri" data-ship-save="${esc(s.name)}">Check and save</button></td></tr>`).join('')}</tbody></table></div></div>`;
+}
 
 function etaCompareCard(c){
   const s=c.summary,kindTag={agree:'ok',differ:'warn',arrived:'ok',elsewhere:'',stale:'warn',none:''};
   const score=s.winner?`<p style="margin:0 0 12px"><b>Measured against real arrivals:</b> the ship's ETA was off by ${s.ship_mean_abs_error_days} days on average, the line's by ${s.line_mean_abs_error_days} days. The <b>${s.winner}</b> was closer (${s.scored_points} estimates scored).</p>`
     :`<p class="muted" style="margin:0 0 12px">No ship has arrived since tracking began, so nobody is scored yet. Every position and ETA change is stored, and each estimate is scored automatically against the real arrival time.</p>`;
   return `<div class="card"><h3>Line ETA against the ship's own ETA<span class="r muted" style="font-size:12.5px">${s.comparable_now} of ${s.bookings} comparable now</span></h3><div class="pad">${score}</div>
-    <div class="wrap"><table><thead><tr><th>Shipment</th><th>Line's ETA (Terminal49)</th><th>Ship heading for</th><th>Ship's ETA</th><th>Verdict</th></tr></thead><tbody>
+    <div class="wrap"><table><thead><tr><th>Shipment</th><th>Line's ETA</th><th>Ship heading for</th><th>Ship's ETA</th><th>Verdict</th></tr></thead><tbody>
     ${c.bookings.map(r=>`<tr><td><a href="#/shipments/${r.booking_id}/vessel" class="mono">${esc(r.booking_no)}</a><span class="sub">${esc(r.vessel)} &rarr; ${esc(r.pod||'?')}</span></td>
       <td>${r.line_eta?fdt(r.line_eta):'<span class="muted">n/a</span>'}<span class="sub">${r.line_changes?'changed '+r.line_changes+' times':'not changed yet'}</span></td>
       <td>${esc(r.ship_destination||'n/a')}</td><td>${r.ship_eta?fdt(r.ship_eta):'<span class="muted">n/a</span>'}<span class="sub">${r.ship_eta_kind==='predicted'?'vendor prediction':r.ship_eta_kind==='crew'?'entered by the crew':''}</span></td>

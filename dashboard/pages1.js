@@ -39,7 +39,9 @@ page(/^#\/?$/,'overview',async quiet=>{
   const stats=[...ORDER.map(([k,l])=>[k,l]),['other','Other status']].map(([k,l])=>[k,open.filter(b=>stOf(b)===k).reduce((n,b)=>n+cnt(b),0),l]).filter(x=>x[1]);
   const stTile=([k,n,l])=>{const o=ORDER.find(x=>x[0]===k);return t(l,n,(o?o[2]:'Status not recognised')+' &middot; '+Math.round(100*n/(total||1))+'%',k==='Mid Sea'?'var(--accent)':k==='Transshipment'||k==='At POL'||k===''?'var(--warn)':k==='At POD'||k==='Delivered'?'var(--ok)':'var(--accent)','#/shipments')};
   const max=Math.max(1,...stats.map(x=>x[1]));
+  const noShip=open.filter(b=>b.ship_missing);
   setView(`<h2 class="pg">Overview</h2><p class="pgsub">Every open shipment at a glance.</p>
+    ${noShip.length?`<a href="#/vessels" class="card" style="display:block;text-decoration:none;color:inherit;border-color:var(--warn);margin-bottom:12px"><div class="pad"><span class="tag warn">Action needed</span> <b>${new Set(noShip.map(b=>b.vessel)).size} ship(s) cannot be tracked yet</b> <span class="muted">(${noShip.length} shipment${noShip.length>1?'s':''}). Add their IMO and MMSI on the Vessels page.</span></div></a>`:''}
     <div class="tiles">${t('Open shipments',open.length,total+' containers in total','var(--accent)','#/shipments')+stats.map(stTile).join('')+
       t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts')}</div>
     <p class="muted" style="margin:-4px 0 10px;font-size:12.5px">Container count by status: ${stats.map(x=>x[1]+' '+(x[2]||x[0]).toLowerCase()).join(' + ')} = ${total} containers.</p>
@@ -73,7 +75,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
       <td><b>${b.n_containers||b.known_containers||1}</b></td>
       <td>${esc(b.pol||'?')}</td>
       <td>${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
-      <td>${esc(b.liner||'')}<span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')}</span></td>
+      <td>${esc(b.liner||'')}<span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')}</span>${b.ship_missing?'<span class="tag warn" title="Add this ship IMO and MMSI on the Vessels page">needs ship number</span>':''}</td>
       <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
       <td>${fd(b.etd_pol)}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td>
       <td>${b.open_alerts?`<span class="tag ${health(b)}">${b.open_alerts}</span>`:'<span class="muted">None</span>'}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">No shipments match. <a href="#/add">Add or import shipments</a></td></tr>';

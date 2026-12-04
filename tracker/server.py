@@ -234,6 +234,9 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json({"started": start_sync(db_path, cfg, only), "job": JOB})
             if path == "/api/vessels/poll":
                 return self._json(_poll_one(conn, cfg, db_path, str(d.get("imo", ""))))
+            if path == "/api/vessels/ids":
+                from . import vesselids
+                return self._json(vesselids.save(conn, cfg, d.get("name", ""), d.get("imo", ""), d.get("mmsi", ""), verify=not d.get("skip_check")))
             if path == "/api/alerts/run":
                 found = alerts.refresh_alerts(conn, datetime.now(), alerts.settings(cfg))
                 msg = alerts.send_new_alerts(conn, cfg, root) if d.get("send") else "not emailed"
@@ -315,7 +318,9 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(_rows(conn.execute(
                     "SELECT b.*, (SELECT COUNT(*) FROM alerts a WHERE a.booking_id=b.id AND a.status IN ('new','sent') AND a.ack_at IS NULL) open_alerts,"
                     " (SELECT MAX(CASE a.severity WHEN 'crit' THEN 2 ELSE 1 END) FROM alerts a WHERE a.booking_id=b.id AND a.status IN ('new','sent')) worst,"
-                    " (SELECT COUNT(*) FROM containers c WHERE c.booking_id=b.id) known_containers"
+                    " (SELECT COUNT(*) FROM containers c WHERE c.booking_id=b.id) known_containers,"
+                    " (CASE WHEN b.closed=0 AND b.vessel IS NOT NULL AND b.vessel<>'' AND COALESCE(b.status,'') NOT IN ('At POD','Delivered')"
+                    " AND NOT EXISTS (SELECT 1 FROM vessels v WHERE v.imo=b.vessel_imo AND v.mmsi IS NOT NULL AND v.mmsi<>'') THEN 1 ELSE 0 END) ship_missing"
                     " FROM bookings b ORDER BY b.closed, b.eta_pod")))
             if path.startswith("/api/bookings/"):
                 return self._booking(conn, int(path.rsplit("/", 1)[1]))
@@ -338,6 +343,9 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(compare.compute(conn))
             if path == "/api/vessels":
                 return self._json(_vessel_list(conn, cfg, db_path))
+            if path == "/api/vessels/missing":
+                from . import vesselids
+                return self._json({"ships": vesselids.missing(conn)})
             if path.startswith("/api/vessels/"):
                 imo = path.rsplit("/", 1)[1]
                 v = conn.execute("SELECT * FROM vessels WHERE imo=?", (imo,)).fetchone()
