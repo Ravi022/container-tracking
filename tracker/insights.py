@@ -120,6 +120,7 @@ def summary(conn, now: datetime) -> Dict:
     return {"generated_at": now.strftime("%Y-%m-%d %H:%M"), "shipments": len(open_b), "containers": sum(b["n_containers"] or 1 for b in open_b),
             "by_status": sorted(({"status": k, **v} for k, v in status.items()), key=lambda x: -x["containers"]),
             "critical": crit, "warnings": warn, "urgent": urgent, "arrivals": soon[:8], "arrivals_14d_containers": sum(x["containers"] for x in soon),
+            "congestion": __import__("tracker.congestion", fromlist=["x"]).congested(conn, now),
             "delays": [{k: d[k] for k in ("booking_no", "pod", "liner", "first_eta", "eta", "moved_days")} for d in late]}
 
 

@@ -29,6 +29,8 @@ def settings(cfg) -> Dict:
 def refresh_alerts(conn, now: datetime, thresholds: Dict) -> Dict[str, int]:
     """Run every rule. New problems become 'new' alerts; problems that went away are 'resolved'."""
     created = resolved = 0
+    from . import congestion
+    thresholds = dict(thresholds, _congestion=congestion.compute(conn, now, thresholds))
     for b in conn.execute("SELECT * FROM bookings").fetchall():
         events = [dict(r) for r in conn.execute("SELECT * FROM events WHERE booking_id=?", (b["id"],))]
         boxes = [dict(r) for r in conn.execute("SELECT * FROM containers WHERE booking_id=?", (b["id"],))]

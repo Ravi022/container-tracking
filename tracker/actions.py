@@ -21,6 +21,7 @@ THRESHOLD_LIMITS = {"plant_dwell_days": (1, 60), "plant_to_sail_days": (1, 60), 
                     "eta_drift_crit_days": (1, 60), "anchored_hours": (6, 240),
                     "deviation_warn_nm": (20, 2000), "deviation_crit_nm": (20, 5000), "slow_knots": (1, 15), "slow_hours": (3, 120), "zone_alerts": (0, 1),
                     "pol_wait_warn": (1, 60), "pol_wait_crit": (1, 90), "pod_wait_warn": (1, 60), "pod_wait_crit": (1, 90),
+                    "congestion_wait_days": (1, 30), "congestion_ships": (1, 20), "congestion_radius_nm": (5, 200), "congestion_notice_days": (1, 30),
                     "empty_return_warn": (1, 60), "empty_return_crit": (1, 90), "escalate_hours": (1, 720)}
 
 

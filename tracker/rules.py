@@ -40,6 +40,10 @@ DEFAULTS = {
     "slow_knots": 6,              # under way but slower than this ...
     "slow_hours": 12,             # ... for this long, away from any port
     "escalate_hours": 24,          # a critical alert nobody acknowledged for this long is emailed to email.escalate_to
+    "congestion_wait_days": 4,    # a port is congested when cargo there waits this long on average before pickup ...
+    "congestion_ships": 2,        # ... or this many of our ships are lying at anchor close to it
+    "congestion_radius_nm": 40,
+    "congestion_notice_days": 10, # warn about shipments due within this many days
     "zone_alerts": 1,             # 1 = tell me when a ship enters a watch zone (Red Sea, Hormuz, ...), 0 = off
     "arrival_radius_nm": 10,      # a ship this close to the discharge port, slow or moored, counts as arrived (AIS)
 }
@@ -137,6 +141,15 @@ def evaluate(b: dict, events: List[dict], now: datetime, th: Optional[Dict] = No
 
     # 10. arrival notices: daily from 7 days before the ETA until the cargo arrives
     out += _arrival_findings(b, events, vessel, pod_port, now, t, positions)
+
+    # 11. the discharge port is congested and this shipment is due there soon
+    cong = (t.get("_congestion") or {}).get(b.get("pod_locode") or b.get("pod"))
+    if cong and cong["congested"] and eta and sailed and not any(e["type"] in ("ARRIVED_POD", "DISCHARGED_POD") and not e["planned"] for e in events) \
+            and -1 <= (eta - now).days <= t.get("congestion_notice_days", 10):
+        out.append(Finding("port_congestion", "%s:%s" % (b.get("pod_locode") or pod, cong["avg_wait_days"] or 0), "warn",
+                           "%s looks congested; this shipment is due %s" % (pod, eta.strftime("%d %b")),
+                           "; ".join(cong["reasons"]).capitalize() + ".",
+                           "Ask the line and your agent about berth delays and plan extra days for pickup."))
     return out
 
 

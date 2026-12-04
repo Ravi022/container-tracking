@@ -902,6 +902,41 @@ class EmptyReturnAndEscalationTests(unittest.TestCase):
             self.assertIn("To: boss@x.com", f.read())
 
 
+class CongestionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        self.now = datetime(2026, 12, 10, 9, 0)
+        self.conn.execute("INSERT INTO ports(locode, name, lat, lon) VALUES ('NLRTM','Rotterdam',51.95,4.1)")
+        for i in (1, 2, 3):
+            self.conn.execute("INSERT INTO bookings(booking_no, liner, pol, pod, pod_locode, status, closed, eta_pod, n_containers) VALUES (?,?,?,?,?,?,0,?,1)",
+                              ("B%d" % i, "MAERSK", "Haldia", "Rotterdam", "NLRTM", "At POD" if i < 3 else "Mid Sea", "2026-12-%02d 00:00:00" % (8 + i)))
+        # B1 and B2 arrived days ago and are still sitting; B3 is on its way
+        for bid, no in ((1, "C1"), (2, "C2")):
+            self.conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, locode, ts, planned) VALUES (?,?,'x','ARRIVED_POD','Rotterdam','NLRTM','2026-12-02 08:00:00',0)", (bid, no))
+        self.conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, ts, planned) VALUES (3,'C3','x','DEPARTED_POL','Haldia','2026-11-20 08:00:00',0)")
+        self.conn.commit()
+
+    def test_port_is_congested_when_cargo_waits_and_shipment_due_there_is_warned(self):
+        from tracker import congestion
+        c = congestion.congested(self.conn, self.now)
+        self.assertEqual([x["port"] for x in c], ["Rotterdam"])
+        self.assertEqual(c[0]["waiting_boxes"], 2)
+        found = alerts.refresh_alerts(self.conn, self.now, {})
+        rows = self.conn.execute("SELECT b.booking_no FROM alerts a JOIN bookings b ON b.id=a.booking_id WHERE a.rule='port_congestion'").fetchall()
+        self.assertEqual([r[0] for r in rows], ["B3"])                 # only the shipment still due there
+
+    def test_ships_at_anchor_nearby_count(self):
+        from tracker import congestion
+        self.conn.execute("DELETE FROM events")
+        for n, imo in (("S1", "1"), ("S2", "2")):
+            self.conn.execute("INSERT INTO vessels(imo, name, lat, lon, navstat, speed_knots, position_ts) VALUES (?,?,51.9,3.9,1,0.1,'2026-12-10 06:00:00')", (imo, n))
+        self.conn.commit()
+        c = congestion.compute(self.conn, self.now)["NLRTM"]
+        self.assertTrue(c["congested"])
+        self.assertEqual(c["anchored_ships"], ["S1", "S2"])
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 
