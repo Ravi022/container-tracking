@@ -712,6 +712,19 @@ class TimeToCargoTests(unittest.TestCase):
         self.assertTrue(any(e.planned for e in r.events))
         self.assertEqual((r.eta_pod - r.eta_pod_original).days, 3)
 
+    def test_gate_in_at_loading_port_sets_status(self):
+        from tracker.ingest import derive_state
+        d = self.doc()
+        ev = d["data"]["containers"][0]["events"]
+        pol_loc = d["data"]["summary"]["pol"]["location"]
+        ev[:] = [dict(ev[0], status_code="LTS", status="Gate In to Outbound Terminal", location=pol_loc, actual=True)]
+        r = self.provider().parse(d, datetime(2026, 12, 4))
+        self.assertEqual([e.type for e in r.events], ["GATE_IN_POL"])
+        self.assertEqual(derive_state([{"type": e.type, "ts": e.ts.isoformat(), "planned": int(e.planned)} for e in r.events]), "At POL")
+        ev[0]["location"] = d["data"]["summary"]["pod"]["location"]          # a gate-in somewhere else (inland depot) does not count
+        r = self.provider().parse(d, datetime(2026, 12, 4))
+        self.assertEqual(derive_state([{"type": e.type, "ts": e.ts.isoformat(), "planned": int(e.planned)} for e in r.events]), "")
+
     def test_text_fallback_and_destination(self):
         T = self.provider()._type
         self.assertEqual(T("TSD", "a", "p", "q", "Vessel Arrival at T/S Port"), "ARRIVED_TS")

@@ -202,3 +202,6 @@ function etaPanel(ep){
       <td class="muted">${esc(r.applies?r.note:(r.reason||''))}</td></tr>`).join('')}</table>
       <div class="muted" style="font-size:12px;margin-top:6px">For viewing only. Planning uses the starred one. Differences are against the shipping line.</div></div></details>`;
 }
+
+/* wording shown to people; the stored status stays 'At POL' */
+const ST_LABEL={'At POL':'At loading port'};const stLabel=s=>ST_LABEL[s]||s;

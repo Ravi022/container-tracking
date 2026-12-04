@@ -74,7 +74,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
       <td>${esc(b.pol||'?')}</td>
       <td>${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
       <td>${esc(b.liner||'')}<span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')}</span></td>
-      <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':b.status||'Not started')}</span>${!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
+      <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
       <td>${fd(b.etd_pol)}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td>
       <td>${b.open_alerts?`<span class="tag ${health(b)}">${b.open_alerts}</span>`:'<span class="muted">None</span>'}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">No shipments match. <a href="#/add">Add or import shipments</a></td></tr>';
     $('#shcount').textContent=rows.length+' of '+bk.length+' shipments';
@@ -87,7 +87,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
       <select id="shline" aria-label="Shipping line"><option value="all">All lines</option>${lines.map(l=>`<option ${SH.line===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
       <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="shclosed" ${SH.closed?'checked':''}> Show stopped</label>
       <span class="grow"></span><a class="btn" href="/api/export/shipments.csv">Export CSV</a><a class="btn pri" href="#/add">Add shipment</a></div>
-    <div class="bar">${['all',...statuses].map(s=>`<button class="chip ${SH.status===s?'on':''}" data-st="${esc(s)}">${s==='all'?'All':esc(s)}</button>`).join('')}</div>
+    <div class="bar">${['all',...statuses].map(s=>`<button class="chip ${SH.status===s?'on':''}" data-st="${esc(s)}">${s==='all'?'All':esc(stLabel(s))}</button>`).join('')}</div>
     <div class="card"><div class="wrap"><table><thead id="shhead"></thead><tbody id="shbody"></tbody></table></div></div>`);
   $('#shq').oninput=e=>{SH.q=e.target.value;draw()};
   $('#shline').onchange=e=>{SH.line=e.target.value;draw()};
@@ -114,7 +114,7 @@ page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
   const reload=()=>route(true);
   const head=`<div class="bar" style="margin-bottom:4px"><a href="#/shipments">&larr; Shipments</a></div>
     <div class="bar"><h2 class="pg mono" style="font-family:var(--display);margin:0">${esc(b.booking_no)}</h2>
-      <span class="pill ${b.closed?'':statusClass(b.status)}">${esc(b.closed?'Tracking stopped':b.status||'Not started')}</span>${slipTag(b)}<span class="grow"></span>
+      <span class="pill ${b.closed?'':statusClass(b.status)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${slipTag(b)}<span class="grow"></span>
       ${d.line&&d.line.tracking_url?`<a class="btn" href="${esc(d.line.tracking_url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(d.line.name||'line')} site</a>`:''}
       <button class="btn" id="bSync">Refresh this shipment</button><button class="btn" id="bShare">Share</button><button class="btn" id="bEdit">Edit</button>
       <button class="btn" id="bTrack">${b.closed?'Resume tracking':'Stop tracking'}</button><button class="btn bad" id="bDel">Delete</button></div>
