@@ -403,7 +403,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(analytics.compute(conn, datetime.now()))
             if path == "/api/ceo-summary":
                 from . import insights
-                return self._json(insights.summary(conn, datetime.now()))
+                return self._json(insights.summary(conn, datetime.now(), cfg.get("thresholds")))
             if path == "/api/delays":
                 from . import insights
                 return self._json({"delays": insights.delays(conn, datetime.now()), "reliability": insights.reliability(conn, datetime.now())})

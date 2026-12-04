@@ -95,7 +95,42 @@ def calendar(conn, month: str, now: datetime) -> Dict:
             "days": days, "total_shipments": sum(len(v) for v in days.values()), "total_containers": sum(x["containers"] for v in days.values() for x in v)}
 
 
-def summary(conn, now: datetime) -> Dict:
+SUSPECT_HUB_DAYS = 30        # a "wait" this long is more likely a missing departure report than a real wait
+
+
+def at_transshipment(conn, now: datetime, th: Dict = None) -> List[Dict]:
+    """Shipments whose cargo is waiting at a transshipment port now, longest wait first.
+    flag: ok (under the warning limit), warn, crit, or check (so long that the line probably never reported the departure)."""
+    from .dwell import booking_stages
+    from .rules import DEFAULTS
+    t = dict(DEFAULTS, **(th or {}))
+    out = []
+    for b in conn.execute("SELECT * FROM bookings WHERE closed=0 AND status='Transshipment'"):   # same definition as the status tiles
+        evs = [dict(r) for r in conn.execute("SELECT * FROM events WHERE booking_id=?", (b["id"],))]
+        stay = [s for s in booking_stages(evs, now) if s["stage"] == "hub" and s["ongoing"]]
+        hub, since, moved_on = None, None, False
+        if stay:
+            s = max(stay, key=lambda x: x["days"])
+            hub, since = s["port"], s["start"]
+        else:                                                      # no open stay: use the latest hub event the line reported
+            last = [e for e in evs if not e["planned"] and e["type"] in ("ARRIVED_TS", "DISCHARGED_TS", "LOADED_TS", "DEPARTED_TS")]
+            if last:
+                e = max(last, key=lambda x: x["ts"])
+                hub, since = e["location"], e["ts"]
+                moved_on = e["type"] in ("LOADED_TS", "DEPARTED_TS")      # already on the onward vessel: not waiting
+            else:
+                hub = b["hub"]
+        days = round((now - parse(since)).total_seconds() / 86400, 1) if since and parse(since) and not moved_on else None
+        flag = ("onward" if moved_on else "unknown" if days is None else "check" if days >= SUSPECT_HUB_DAYS else "crit" if days >= t["hub_wait_crit"]
+                else "warn" if days >= t["hub_wait_warn"] else "ok")
+        eta = parse(b["eta_pod"])
+        out.append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "hub": hub or "not reported", "pod": b["pod"],
+                    "vessel": b["vessel"], "containers": b["n_containers"] or 1, "since": since, "days": days, "eta": b["eta_pod"],
+                    "eta_passed": bool(eta and eta < now), "flag": flag, "moved_on": moved_on})
+    return sorted(out, key=lambda x: -(x["days"] if x["days"] is not None else -1))
+
+
+def summary(conn, now: datetime, th: Dict = None) -> Dict:
     """Everything the one-page CEO summary shows."""
     open_b = [dict(r) for r in conn.execute("SELECT * FROM bookings WHERE closed=0")]
     status: Dict[str, Dict] = defaultdict(lambda: {"shipments": 0, "containers": 0})
@@ -120,6 +155,8 @@ def summary(conn, now: datetime) -> Dict:
     return {"generated_at": now.strftime("%Y-%m-%d %H:%M"), "shipments": len(open_b), "containers": sum(b["n_containers"] or 1 for b in open_b),
             "by_status": sorted(({"status": k, **v} for k, v in status.items()), key=lambda x: -x["containers"]),
             "critical": crit, "warnings": warn, "urgent": urgent, "arrivals": soon[:8], "arrivals_14d_containers": sum(x["containers"] for x in soon),
+            "transshipment": at_transshipment(conn, now, th),
+            "hub_limits": [({**__import__("tracker.rules", fromlist=["x"]).DEFAULTS, **(th or {})})[k] for k in ("hub_wait_warn", "hub_wait_crit")],
             "congestion": __import__("tracker.congestion", fromlist=["x"]).congested(conn, now),
             "delays": [{k: d[k] for k in ("booking_no", "pod", "liner", "first_eta", "eta", "moved_days")} for d in late]}
 

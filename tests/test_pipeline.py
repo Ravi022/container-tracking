@@ -1016,6 +1016,28 @@ class BuyerUpdateTests(unittest.TestCase):
         self.assertNotIn("B2", body)
 
 
+class TransshipmentReportTests(unittest.TestCase):
+    def test_lists_cargo_waiting_at_a_hub_with_flags(self):
+        from tracker import insights
+        tmp = tempfile.mkdtemp()
+        conn = connect(os.path.join(tmp, "t.db"))
+        now = datetime(2026, 12, 10, 9, 0)
+        for i, (no, since) in enumerate((("A", "2026-12-08 08:00:00"), ("B", "2026-12-02 08:00:00"), ("C", "2026-10-01 08:00:00"), ("D", None)), 1):
+            conn.execute("INSERT INTO bookings(booking_no, liner, pol, pod, status, n_containers, closed) VALUES (?,?,?,?,?,?,0)", (no, "MAERSK", "Kolkata", "Gdansk", "Transshipment", 2))
+            if since:
+                conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, ts, planned) VALUES (?,?,'x','ARRIVED_TS','Colombo',?,0)", (i, "C%d" % i, since))
+        conn.commit()
+        rows = insights.at_transshipment(conn, now)
+        self.assertEqual([(r["booking_no"], r["flag"]) for r in rows], [("C", "check"), ("B", "crit"), ("A", "ok"), ("D", "unknown")])
+        self.assertEqual(rows[1]["hub"], "Colombo")
+        conn.execute("INSERT INTO bookings(booking_no, liner, pol, pod, status, n_containers, closed) VALUES ('E','ESL','Kolkata','Jebel Ali','Transshipment',2,0)")
+        conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, ts, planned) VALUES (5,'E1','x','LOADED_TS','Port Klang','2026-11-06 00:00:00',0)")
+        conn.commit()
+        e = [r for r in insights.at_transshipment(conn, now) if r["booking_no"] == "E"][0]
+        self.assertEqual((e["flag"], e["days"], e["moved_on"]), ("onward", None, True))        # loaded on the onward ship, not waiting
+        self.assertEqual(insights.summary(conn, now)["transshipment"][0]["booking_no"], "C")
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 
