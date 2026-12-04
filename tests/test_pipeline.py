@@ -968,6 +968,28 @@ class TextMessageTests(unittest.TestCase):
             notify.clean_numbers(["9876543210"])
 
 
+class PortalRemovalTests(unittest.TestCase):
+    def make(self, listed):
+        from tracker.providers.timetocargo import TimeToCargoProvider
+        p = TimeToCargoProvider.__new__(TimeToCargoProvider)
+        p.calls = []
+        p.list_portal = lambda: listed
+        p._call = lambda path, params, method="GET", body=None: p.calls.append((path, method, body)) or {}
+        return p
+
+    def test_removes_only_the_matching_shipment_by_its_portal_id(self):
+        p = self.make([{"id": "a1", "number": "280532708"}, {"id": "b2", "number": "CCUG1"}])
+        self.assertIn("removed 1", p.remove_from_portal("280532708"))
+        self.assertEqual(p.calls, [("/shipments", "DELETE", {"shipmentIds": ["a1"]})])
+
+    def test_refuses_when_the_number_is_not_in_the_portal(self):
+        from tracker.providers.base import ProviderError
+        p = self.make([{"id": "b2", "number": "CCUG1"}])
+        with self.assertRaises(ProviderError):
+            p.remove_from_portal("280532708")
+        self.assertEqual(p.calls, [])
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

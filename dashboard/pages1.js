@@ -135,7 +135,7 @@ page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
   $('#bEdit').onclick=()=>editDialog(b,reload);
   $('#bShare').onclick=()=>shareDialog({kind:'booking',booking_id:id,title:'shipment '+b.booking_no},reload);
   $('#bTrack').onclick=()=>{const go=async()=>{await post('/api/bookings/'+id+'/track',{action:b.closed?'resume':'stop'});toast(b.closed?'Tracking resumed':'Tracking stopped','good');reload()};
-    b.closed?go():confirmBox('Stop tracking?','The vendor stops tracking this shipment (so it stops counting against your plan) and it is hidden from the main lists. You can resume later.',go,'Stop tracking')};
+    b.closed?go():confirmBox('Stop tracking?','The shipment is removed from your tracking vendor account (so it stops counting against your plan) and hidden from the main lists. It cannot be restored there, but you can resume here later: it is then registered again and counts against the plan again.',go,'Stop tracking')};
   $('#bDel').onclick=()=>confirmBox('Delete this shipment?','This removes <b>'+esc(b.booking_no)+'</b> and all its events, alerts and notes from this system. It does not cancel tracking at the vendor. This cannot be undone.',async()=>{await post('/api/bookings/'+id+'/delete');toast('Deleted','good');location.hash='#/shipments'},'Delete');
   if(tab==='map')drawMap($('#dmap'),[m],{onOpen:false,key:'s'+id});
   if(tab==='alerts'){bindAlerts(d.alerts,reload);const nf=$('#noteForm');if(nf)nf.onsubmit=async e=>{e.preventDefault();await post('/api/bookings/'+id+'/notes',{text:$('#noteText').value,author:who()});toast('Note added','good');reload()}}

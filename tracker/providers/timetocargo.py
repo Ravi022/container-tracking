@@ -97,7 +97,7 @@ class TimeToCargoProvider(TrackingProvider):
         self.vessel_ids = {str(k).upper(): v for k, v in (cfg.get("vessel_ids") or {}).items()}
 
     # ---------- http ----------
-    def _call(self, path: str, params: Dict) -> Dict:
+    def _call(self, path: str, params: Dict, method: str = "GET", body: Optional[Dict] = None) -> Dict:
         q = dict(params, api_key=self.key)
         url = "%s%s?%s" % (self.base, path, urllib.parse.urlencode(q))
         last: Optional[Exception] = None
@@ -107,7 +107,8 @@ class TimeToCargoProvider(TrackingProvider):
                 time.sleep(wait)
             _last_call[0] = time.time()
             try:
-                req = urllib.request.Request(url, headers={"Accept": "application/json"})
+                req = urllib.request.Request(url, headers={"Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {})},
+                                             method=method, data=json.dumps(body).encode() if body is not None else None)
                 with urllib.request.urlopen(req, timeout=40) as r:
                     return json.loads(r.read().decode() or "{}")
             except urllib.error.HTTPError as e:
@@ -163,7 +164,7 @@ class TimeToCargoProvider(TrackingProvider):
                 r = self.parse({"success": True, "status": "OK", "data": d}, datetime.now()) if d else None
                 comp = (d.get("summary") or {}).get("company") or {}
                 scacs = comp.get("scacs") or []
-                out.append({"number": s.get("track_number") or t.get("track_number"), "kind": t.get("track_number_type"),
+                out.append({"id": s.get("id"), "number": s.get("track_number") or t.get("track_number"), "kind": t.get("track_number_type"),
                             "scac": scacs[0] if scacs else None, "line": comp.get("name"),
                             "pol": r.pol if r else None, "pod": r.pod if r else None,
                             "containers": list(r.container_nos) if r else []})
@@ -275,8 +276,18 @@ class TimeToCargoProvider(TrackingProvider):
         done = sorted((e for e in events if not e.planned and e.vessel), key=lambda e: e.ts)
         return (done[-1].vessel, done[-1].voyage) if done else None
 
+    def remove_from_portal(self, number: str) -> str:
+        """Delete the shipment with this tracking number from your TimeToCargo account, so it stops counting against the plan.
+        Finds the portal's own id from the active list first; refuses if the number is not in the list (nothing is guessed)."""
+        want = (number or "").strip().upper()
+        ids = [s["id"] for s in self.list_portal() if s.get("id") and (s.get("number") or "").strip().upper() == want]
+        if not ids:
+            raise ProviderError("%s is not in the TimeToCargo active list (already removed?)" % number)
+        self._call("/shipments", {}, method="DELETE", body={"shipmentIds": ids})
+        return "removed %d shipment%s from TimeToCargo" % (len(ids), "" if len(ids) == 1 else "s")
+
     def stop_tracking(self, provider_ref: str) -> str:
-        raise ProviderError("Stopping tracking is not set up for TimeToCargo yet. Remove the shipment in your TimeToCargo account.")
+        raise ProviderError("Use remove_from_portal(booking number) for TimeToCargo")
 
     def resume_tracking(self, provider_ref: str) -> str:
-        raise ProviderError("Resuming tracking is not set up for TimeToCargo yet.")
+        return "will be registered again at the next refresh"

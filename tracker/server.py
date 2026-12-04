@@ -292,7 +292,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
             return self._fail("Not found", 404)
 
         def _track(self, conn, bid, action):
-            b = conn.execute("SELECT provider_ref FROM bookings WHERE id=?", (bid,)).fetchone()
+            b = conn.execute("SELECT provider_ref, booking_no FROM bookings WHERE id=?", (bid,)).fetchone()
             if action not in ("stop", "resume"):
                 raise ActionError("action must be stop or resume")
             if not b:
@@ -301,7 +301,12 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 from .providers import get_provider
                 try:
                     prov = get_provider(cfg.get("provider", "terminal49"), cfg)
-                    (prov.stop_tracking if action == "stop" else prov.resume_tracking)(b["provider_ref"])
+                    if hasattr(prov, "remove_from_portal"):
+                        if action == "stop":
+                            prov.remove_from_portal(b["booking_no"])
+                            conn.execute("UPDATE bookings SET provider_ref=NULL WHERE id=?", (bid,))   # it is gone from the portal; a resume registers it afresh
+                    else:
+                        (prov.stop_tracking if action == "stop" else prov.resume_tracking)(b["provider_ref"])
                 except Exception as e:
                     raise ActionError("The vendor refused: %s" % str(e)[:160])
             actions.set_closed(conn, bid, action == "stop")
