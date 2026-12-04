@@ -150,8 +150,7 @@ async function refreshChrome(){
     const n=$('#navAlerts');n.hidden=!open;n.textContent=open;
     $('#sync').textContent=h.last_sync?'Updated '+ago(h.last_sync):'No data yet';
     $('#badges').innerHTML=h.live_vessel_positions?'<span class="badge ok">Live AIS</span>':'<span class="badge" title="No recent AIS position for any ship">Ship position estimated</span>';
-    $('#foot').innerHTML=`Vendor: ${esc(h.provider||'n/a')}<br>Email: ${esc(h.email_mode)}`;
-    const b=$('#syncBtn');b.disabled=!!(h.sync&&h.sync.running);b.innerHTML=h.sync&&h.sync.running?'<span class="sp"></span> Refreshing':'Refresh from vendor';
+    const b=$('#syncBtn');b.disabled=!!(h.sync&&h.sync.running);b.innerHTML=h.sync&&h.sync.running?'<span class="sp"></span> Refreshing':'Refresh';
     return h;
   }catch(e){}
 }
