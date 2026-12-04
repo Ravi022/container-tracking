@@ -178,6 +178,27 @@ The map tiles come from OpenStreetMap, so the computer opening the dashboard nee
 - Only one real booking (Maersk, 5 containers) has been tested. Other lines are untested.
 
 
+## Cheaper tracking vendor: TimeToCargo (optional)
+
+`tracker/providers/timetocargo.py` tracks the same bookings through TimeToCargo (about $1.50 per shipment per month, API included)
+instead of Terminal49. A booking or B/L number counts as one shipment however many containers it has.
+
+Try it before switching (nothing is saved, no booking changes):
+
+1. Start the free 7-day trial at timetocargo.com and create an API key in your account under "API for Developers".
+2. Put it in `.env` as `TIMETOCARGO_API_KEY=...`.
+3. `python3 -m tracker probe timetocargo --booking <number> --scac MAEU` for each line you use (MAEU, ONEY, PCIU, ESPU).
+   Compare the events, vessel, voyage and ETA with the Terminal49 dashboard.
+4. To switch for real, set `"provider": "timetocargo"` in `config.json`. The next sync replaces the old vendor's events, so the
+   timelines never show two copies. Ship-position (AIS) data is kept.
+
+Differences to know about: TimeToCargo gives no IMO/MMSI for ships (ships already known keep working, matched by name; for a new
+ship add `"vessel_ids": {"SHIP NAME": {"imo": "...", "mmsi": "..."}}` under `providers.timetocargo`), no container holds or terminal
+fees or last free day, and no original ETA (only how far the ETA has shifted). Stopping tracking from the dashboard is not
+supported for it yet. Maersk is code MAEI there (translated automatically). The vendor allows 8 calls a minute, so a sync of many
+bookings is spaced out. The code was written from the vendor's documentation and its demo answers and is tested on a recorded
+answer; the trial is the real check.
+
 ## Groups and buyer share links
 
 **Groups** (Groups page): shipments grouped by buyer, by a "Group / order" name you type in Edit on each shipment, or by

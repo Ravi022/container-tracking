@@ -46,6 +46,12 @@
     "terminal49": {
       "api_key_env": "TERMINAL49_API_KEY",
       "base_url": "https://api.terminal49.com/v2"
+    },
+    "timetocargo": {
+      "api_key_env": "TIMETOCARGO_API_KEY",
+      "force_update": false,
+      "scac_map": {},
+      "vessel_ids": {}
     }
   },
   "zylalabs": {

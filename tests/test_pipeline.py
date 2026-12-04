@@ -673,5 +673,108 @@ class ShareTests(unittest.TestCase):
         self.assertEqual(sharing.get(self.conn, r["id"])["views"], 2)
 
 
+class TimeToCargoTests(unittest.TestCase):
+    FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
+
+    def provider(self, **cfg):
+        from tracker.providers.timetocargo import TimeToCargoProvider
+        os.environ["TIMETOCARGO_API_KEY"] = "test-key-123"
+        return TimeToCargoProvider(cfg)
+
+    def doc(self):
+        import json
+        with open(self.FIX) as f:
+            return json.load(f)
+
+    def test_parse_recorded_answer(self):
+        r = self.provider().parse(self.doc(), datetime(2026, 12, 4))
+        self.assertTrue(r.found)
+        self.assertEqual((r.pol, r.pol_locode, r.pod, r.pod_locode), ("Qingdao", "CNQDG", "Long Beach", "USLGB"))
+        self.assertEqual((r.vessel, r.voyage, r.container_nos), ("DEMO EXPRESS", "001E", ["CSQU3054383"]))
+        self.assertEqual([e.type for e in sorted(r.events, key=lambda e: e.ts)], ["LOADED_POL", "DEPARTED_POL", "ARRIVED_POD"])
+        self.assertFalse(any(e.planned for e in r.events))
+        self.assertEqual(r.ports["USLGB"]["lat"], 33.7432)
+
+    def test_planned_events_and_eta_shift(self):
+        d = self.doc()
+        d["data"]["containers"][0]["events"][0].update(actual=False)
+        d["data"]["summary"]["pod"]["eta_shift_days"] = 3
+        r = self.provider().parse(d, datetime(2026, 12, 4))
+        self.assertTrue(any(e.planned for e in r.events))
+        self.assertEqual((r.eta_pod - r.eta_pod_original).days, 3)
+
+    def test_not_found_and_gate_in_elsewhere(self):
+        r = self.provider().parse({"success": True, "status": "INFO_NOT_FOUND", "status_description": "No info", "data": {}}, datetime.now())
+        self.assertFalse(r.found)
+        self.assertEqual(r.message, "No info")
+        from tracker.providers.timetocargo import TimeToCargoProvider as T
+        self.assertEqual(T._type("CGI", 0, 0), "GATE_IN_POL")
+        self.assertEqual(T._type("CGI", 5, 0), "OTHER")
+        self.assertEqual(T._type("TSD", 0, 0), "OTHER")
+
+    def test_tracks_by_bl_then_booking_then_container_and_maps_maersk(self):
+        from tracker.providers.base import Reference
+        p = self.provider()
+        self.assertEqual(p._identifier(Reference(1, "BK1", "BL1", "MAEU", ["C1"])), ("bl", "BL1"))
+        self.assertEqual(p._identifier(Reference(1, "BK1", None, "MAEU", ["C1"])), ("bk", "BK1"))
+        self.assertEqual(p._identifier(Reference(1, "", None, "MAEU", ["C1"])), ("cn", "C1"))
+        self.assertEqual(p._company(Reference(1, "BK1", None, "MAEU")), "MAEI")
+        self.assertEqual(p._company(Reference(1, "BK1", None, "PCIU")), "PCIU")
+        self.assertEqual(self.provider(scac_map={"XXXX": "YYYY"})._company(Reference(1, "BK1", None, "XXXX")), "YYYY")
+
+    def test_vessel_ids_from_config_give_imo_and_mmsi(self):
+        p = self.provider(vessel_ids={"demo express": {"imo": "9999999", "mmsi": "123456789"}})
+        r = p.parse(self.doc(), datetime(2026, 12, 4))
+        self.assertEqual(r.vessel_imo, "9999999")
+        self.assertEqual(r.vessels, [{"imo": "9999999", "name": "DEMO EXPRESS", "mmsi": "123456789"}])
+
+    def test_missing_key_and_key_never_in_errors(self):
+        from tracker.providers.base import ProviderError
+        from tracker.providers.timetocargo import TimeToCargoProvider
+        os.environ.pop("TIMETOCARGO_API_KEY", None)
+        with self.assertRaises(ProviderError):
+            TimeToCargoProvider({})
+        p = self.provider()
+        import urllib.error
+        import io as _io
+        import unittest.mock as mock
+        err = urllib.error.HTTPError("u", 401, "no", {}, _io.BytesIO(b'{"error":"bad key"}'))
+        with mock.patch("urllib.request.urlopen", side_effect=err), mock.patch("tracker.providers.timetocargo.time.sleep"):
+            with self.assertRaises(ProviderError) as cm:
+                p._call("/tracking", {"company": "AUTO"})
+        self.assertNotIn("test-key-123", str(cm.exception))
+
+    def test_full_sync_through_the_pipeline(self):
+        import json
+        tmp = tempfile.mkdtemp()
+        conn = connect(os.path.join(tmp, "t.db"))
+        conn.execute("INSERT INTO bookings(booking_no, liner, scac, closed) VALUES ('BK-1','MAERSK','MAEU',0)")
+        conn.commit()
+        doc = self.doc()
+        prov = self.provider()
+        prov._call = lambda path, params: doc                                   # no network
+        stats = ingest.sync(conn, prov)
+        self.assertEqual((stats["synced"], stats["errors"]), (1, 0))
+        b = dict(conn.execute("SELECT * FROM bookings").fetchone())
+        self.assertEqual((b["status"], b["pol"], b["pod_locode"], b["vessel"]), ("At POD", "Qingdao", "USLGB", "DEMO EXPRESS"))
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 3)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM containers").fetchone()[0], 1)
+
+    def test_switching_vendor_replaces_old_vendor_events_but_keeps_ais(self):
+        tmp = tempfile.mkdtemp()
+        conn = connect(os.path.join(tmp, "t.db"))
+        conn.execute("INSERT INTO bookings(id, booking_no, liner, scac, closed) VALUES (1,'BK-1','MAERSK','MAEU',0)")
+        for src, ts in (("terminal49", "2026-11-01T00:00"), ("ais", "2026-11-01T05:00")):
+            conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, ts, planned) VALUES (1,'',?,?,?,?,0)",
+                         (src, "DEPARTED_POL", "Kolkata", ts))
+        conn.commit()
+        prov = self.provider()
+        doc = self.doc()
+        prov._call = lambda path, params: doc
+        ingest.sync(conn, prov)
+        got = sorted((r["source"], r["type"]) for r in conn.execute("SELECT source, type FROM events"))
+        self.assertEqual(got, [("ais", "DEPARTED_POL"), ("timetocargo", "ARRIVED_POD"), ("timetocargo", "DEPARTED_POL"), ("timetocargo", "LOADED_POL")])
+
+
 if __name__ == "__main__":
     unittest.main()

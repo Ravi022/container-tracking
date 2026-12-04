@@ -10,6 +10,9 @@ from .providers.base import (ARRIVED_TS, DEPARTED_TS, DISCHARGED_TS, GATE_OUT_PO
                              ProviderError, Reference, TrackingProvider)
 
 
+VENDOR_SOURCES = {"terminal49", "timetocargo", "mock"}          # event sources that come from a tracking vendor
+
+
 def derive_state(events: List[dict]) -> str:
     """Latest event that has actually happened decides the status."""
     done = sorted((e for e in events if not e["planned"]), key=lambda e: e["ts"])
@@ -65,7 +68,10 @@ def _store(conn, b, res, provider, now) -> None:
              i.get("weight_kg"), i.get("pod_arrived_at"), i.get("pod_discharged_at"), i.get("full_out_at"),
              i.get("terminal_location"), json.dumps(i.get("raw") or {}), b["id"], c))
     # the vendor is the source of truth for its own events: replace them so corrections and cancellations show up
-    conn.execute("DELETE FROM events WHERE booking_id=? AND source=?", (b["id"], provider.name))
+    # (events of another tracking vendor go too, so switching vendors never leaves two copies of the same journey;
+    #  ship-position (ais) and imported plan events are kept)
+    vendors = sorted({provider.name} | VENDOR_SOURCES)
+    conn.execute("DELETE FROM events WHERE booking_id=? AND source IN (%s)" % ",".join("?" * len(vendors)), [b["id"]] + vendors)
     for e in res.events:
         conn.execute(
             "INSERT OR IGNORE INTO events(booking_id, container_no, source, type, location, ts, planned, detail, vessel, voyage, locode, lat, lon,"
