@@ -94,10 +94,13 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
   setView(`<h2 class="pg">Vessels</h2><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
-    ${missingCard(ms.ships)}${quotaCard(r.api)}${etaCompareCard(cmp)}
+    ${missingCard(ms.ships,ms.auto)}${quotaCard(r.api)}${etaCompareCard(cmp)}
     <div class="card"><h3>Ships carrying open shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
     ${oth.length?`<div class="card"><h3>Other ships seen before (${oth.length})</h3><div class="wrap"><table>${head}<tbody>${oth.map(row).join('')}</tbody></table></div></div>`:''}
     <div class="bar"><a class="btn" href="/api/export/vessel_positions.csv">Export all stored positions CSV</a></div>`);
+  const al=$('#autoLookup');if(al)al.onclick=async()=>{al.disabled=true;al.textContent='Looking up...';
+    try{const x=await post('/api/vessels/auto',{});toast(x.saved.length?x.saved.length+' ship(s) found and saved':'No ship could be resolved automatically',x.saved.length?'good':'bad');route(true)}
+    catch(e){toast(e.message,'bad');al.disabled=false;al.textContent='Try automatic lookup'}};
   $$('[data-ship-save]').forEach(b=>b.onclick=async()=>{const row=b.closest('tr'),n=b.dataset.shipSave;
     const imo=$('.sh-imo',row).value.trim(),mmsi=$('.sh-mmsi',row).value.trim();
     b.disabled=true;b.textContent='Checking...';
@@ -106,12 +109,12 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
 });
 
 /* ships on open shipments that have no IMO/MMSI yet: they cannot be tracked until someone adds the numbers */
-function missingCard(ships){
+function missingCard(ships,auto){
   if(!ships.length)return `<div class="card"><div class="pad" style="display:flex;gap:10px;align-items:center"><span class="tag ok">All set</span><span class="muted">Every ship on an open shipment has its IMO and MMSI, so each can be tracked.</span></div></div>`;
-  return `<div class="card" style="border-color:var(--warn)"><h3>Ships that cannot be tracked yet (${ships.length})<span class="r muted" style="font-size:12.5px">add their numbers once and they are tracked from then on</span></h3>
+  return `<div class="card" style="border-color:var(--warn)"><h3>Ships that cannot be tracked yet (${ships.length})<span class="r muted" style="font-size:12.5px">add their numbers once and they are tracked from then on${auto?` <button class="btn sm" id="autoLookup">Try automatic lookup</button>`:''}</span></h3>
     <p class="muted" style="margin:0 14px 8px;font-size:12.5px">The container vendor gives the ship's name only. Find the IMO (7 digits) and MMSI (9 digits) for this exact ship, for example on a ship-tracking website, and type them in. They are checked against the position service before they are saved, and nothing is saved if they belong to another ship.</p>
     <div class="wrap"><table><thead><tr><th>Ship</th><th>Shipments</th><th>IMO</th><th>MMSI</th><th></th></tr></thead><tbody>
-    ${ships.map(s=>`<tr><td><b>${esc(s.name)}</b><span class="sub">${s.voyage?'voyage '+esc(s.voyage):''}</span></td><td>${s.bookings.map(x=>`<span class="mono">${esc(x)}</span>`).join('<br>')}</td>
+    ${ships.map(s=>`<tr><td><b>${esc(s.name)}</b><span class="sub">${s.voyage?'voyage '+esc(s.voyage):''}</span>${s.lookup?`<span class="sub" style="max-width:260px;white-space:normal">Automatic lookup: ${esc(s.lookup.note)}</span>`:''}</td><td>${s.bookings.map(x=>`<span class="mono">${esc(x)}</span>`).join('<br>')}</td>
       <td><input class="sh-imo" inputmode="numeric" maxlength="7" placeholder="9245770" value="${esc(s.imo_hint||'')}" style="width:110px"></td>
       <td><input class="sh-mmsi" inputmode="numeric" maxlength="9" placeholder="220164000" style="width:130px"></td>
       <td><button class="btn sm pri" data-ship-save="${esc(s.name)}">Check and save</button></td></tr>`).join('')}</tbody></table></div></div>`;

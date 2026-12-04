@@ -89,6 +89,15 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                     log("sync failed: %s" % e)
                     log(traceback.format_exc())
                 try:
+                    if os.environ.get("VESSELAPI_API_KEY") and not dry_run:
+                        from . import vesselids, vesselapi
+                        result["ship_lookup"] = vesselids.auto_resolve(conn, cfg, db_path, vesselapi.Client(os.environ["VESSELAPI_API_KEY"]))
+                        if result["ship_lookup"]["saved"]:
+                            log("ship numbers found automatically for: %s" % ", ".join(result["ship_lookup"]["saved"]))
+                except Exception as e:                           # a failed lookup never stops the cycle
+                    result["ship_lookup_error"] = str(e)
+                    log("ship lookup failed: %s" % e)
+                try:
                     from . import vesselpos
                     result["vessels"] = vesselpos.poll_all(conn, db_path, cfg, now, log=log)
                     result["ais_departures"] = vesselpos.confirm_departures(conn, now, log=log)

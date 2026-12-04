@@ -284,3 +284,12 @@ unknown, the Overview shows an "Action needed" banner, the Shipments list tags t
 lists the ship with two boxes. Type the 7-digit IMO and 9-digit MMSI and press "Check and save": the IMO check digit is verified,
 the pair is confirmed with the position service (one call), and nothing is saved if it belongs to a different ship. The numbers are
 stored in `config.json` under providers > timetocargo > vessel_ids and used from then on. The same list is at `/api/vessels/missing`.
+
+### Automatic ship-number lookup (VesselAPI free plan)
+
+With `VESSELAPI_API_KEY` in `.env`, every sync cycle tries to fill in the numbers of ships that are flagged "needs ship number":
+it searches the ship's name at VesselAPI (container ships first, then any cargo ship, then a wildcard for names spelled differently
+by AIS), and saves the pair **only if exactly one candidate remains and the position service confirms it is that ship**. Anything else
+stays flagged with a note saying why (several ships share the name, none found, or the check failed). Each ship is tried at most once
+a week, and calls are counted in `data/vesselapi_state.json` and stop at 100 a month (the free plan allows 150). The button
+"Try automatic lookup" on the Vessels page does it on demand. `python3 -m tracker vesselapi` compares VesselAPI with Zylalabs positions.

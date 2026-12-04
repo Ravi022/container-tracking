@@ -67,6 +67,16 @@ class Client:
         except (urllib.error.URLError, OSError) as e:
             raise VesselApiError("network problem: %s" % e)
 
+    def search(self, name: str, vessel_type: Optional[str] = None, limit: int = 10) -> List[Dict]:
+        """Ships whose name matches `name` (one call). Each: name, imo, mmsi, type, flag, built. imo/mmsi are '' when unknown."""
+        params = {"q" if "%" in name else "filter.name": name, "pagination.limit": limit}     # % is the wildcard the API accepts in q
+        if vessel_type:
+            params["filter.vesselType"] = vessel_type
+        d = self.get("/search/vessels", params) or {}
+        return [{"name": v.get("name") or "", "imo": str(v.get("imo") or ""), "mmsi": str(v.get("mmsi") or ""),
+                 "type": v.get("vessel_type") or "", "flag": v.get("country_code"), "built": v.get("year_built")}
+                for v in d.get("vessels") or []]
+
     def position(self, imo: str) -> Optional[Dict]:
         """Latest position of one ship, flattened, or None when VesselAPI has no position for it."""
         d = self.get("/vessel/%s/position" % imo, {"filter.idType": "imo"})
@@ -80,6 +90,13 @@ class Client:
 
 def _utc(s: Optional[str]) -> Optional[datetime]:
     return parse(s.replace("T", "T")) if s else None
+
+
+def count_call(db_path: str, now: datetime) -> None:
+    st = load_state(db_path)
+    st.setdefault("months", {})
+    st["months"][now.strftime("%Y-%m")] = calls_this_month(st, now) + 1
+    save_state(db_path, st)
 
 
 def compare(conn, db_path: str, client: Client, now: Optional[datetime] = None, budget: int = 100) -> List[Dict]:

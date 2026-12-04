@@ -234,6 +234,12 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json({"started": start_sync(db_path, cfg, only), "job": JOB})
             if path == "/api/vessels/poll":
                 return self._json(_poll_one(conn, cfg, db_path, str(d.get("imo", ""))))
+            if path == "/api/vessels/auto":
+                from . import vesselids, vesselapi
+                key = os.environ.get("VESSELAPI_API_KEY", "")
+                if not key:
+                    raise actions.ActionError("VESSELAPI_API_KEY is not set in .env")
+                return self._json(vesselids.auto_resolve(conn, cfg, db_path, vesselapi.Client(key), force=True))
             if path == "/api/vessels/ids":
                 from . import vesselids
                 return self._json(vesselids.save(conn, cfg, d.get("name", ""), d.get("imo", ""), d.get("mmsi", ""), verify=not d.get("skip_check")))
@@ -345,7 +351,12 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(_vessel_list(conn, cfg, db_path))
             if path == "/api/vessels/missing":
                 from . import vesselids
-                return self._json({"ships": vesselids.missing(conn)})
+                notes = vesselids.load_lookup(db_path)
+                ships = vesselids.missing(conn)
+                for sh in ships:
+                    n = notes.get(sh["name"].upper())
+                    sh["lookup"] = {"status": n["status"], "note": n["note"], "at": n["at"]} if n else None
+                return self._json({"ships": ships, "auto": bool(os.environ.get("VESSELAPI_API_KEY"))})
             if path.startswith("/api/vessels/"):
                 imo = path.rsplit("/", 1)[1]
                 v = conn.execute("SELECT * FROM vessels WHERE imo=?", (imo,)).fetchone()

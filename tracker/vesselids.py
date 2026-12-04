@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from .actions import ActionError
-from .db import iso
+from .db import iso, parse
 
 # a ship is "tracked" when its booking has an IMO that has an MMSI stored
 UNTRACKED = ("b.closed=0 AND b.vessel IS NOT NULL AND b.vessel<>'' AND COALESCE(b.status,'') NOT IN ('At POD','Delivered')"
@@ -28,6 +28,99 @@ def missing(conn) -> List[Dict]:
         e = out.setdefault(k, {"name": b["vessel"].strip(), "voyage": b["voyage"], "imo_hint": b["vessel_imo"], "bookings": []})
         e["bookings"].append(b["booking_no"])
     return list(out.values())
+
+
+LOOKUP_FILE = "vessel_lookup.json"
+SHIP_TYPES = ("container", "cargo", "feeder", "general")          # words a real cargo ship's type contains; yachts, fishing boats etc. do not
+
+
+def _lookup_path(db_path: str) -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(db_path)), LOOKUP_FILE)
+
+
+def load_lookup(db_path: str) -> Dict:
+    try:
+        with open(_lookup_path(db_path)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_lookup(db_path: str, d: Dict) -> None:
+    with open(_lookup_path(db_path), "w") as f:
+        json.dump(d, f, indent=1)
+
+
+def _candidates(va, name: str, spend) -> List[Dict]:
+    """Container/cargo ships called exactly `name` (ignoring spaces and punctuation), with both numbers known.
+    Tries, in order: the name restricted to container ships; the name alone; the words joined by a wildcard (SINAR%PANGKALAN%SUSU), which finds names the AIS spells differently. Stops at the first that finds any."""
+    want = _norm(name)
+    for query, vtype in ((name, "Container Ship"), (name, None), ("%".join(name.split()), None)):
+        spend()
+        rows = va.search(query, vessel_type=vtype, limit=50 if vtype is None else 10)
+        good = [r for r in rows if _norm(r["name"]) == want and r["imo"] and r["mmsi"] and imo_ok(r["imo"]) and len(r["mmsi"]) == 9
+                and (vtype or any(w in (r["type"] or "").lower() for w in SHIP_TYPES))]
+        seen, uniq = set(), []
+        for r in good:
+            if (r["imo"], r["mmsi"]) not in seen:
+                seen.add((r["imo"], r["mmsi"]))
+                uniq.append(r)
+        if uniq:
+            return uniq
+    return []
+
+
+def auto_resolve(conn, cfg: Dict, db_path: str, va, zyla=None, now: Optional[datetime] = None, budget: int = 100,
+                 retry_days: int = 7, force: bool = False) -> Dict:
+    """Try to fill in the numbers of every untracked ship by searching its name at VesselAPI.
+
+    A pair is saved only when exactly ONE candidate remains AND the position service confirms it is that ship (the same check as
+    typing it by hand). Anything else stays flagged with a note saying why. Each ship is tried at most once per `retry_days`
+    unless `force`, and VesselAPI calls are counted against `budget` (the free plan is 150 a month)."""
+    from . import vesselapi
+    now = now or datetime.now()
+    log = load_lookup(db_path)
+    out = {"saved": [], "ambiguous": [], "not_found": [], "check_failed": [], "skipped": [], "calls": 0}
+
+    def spend():
+        if vesselapi.calls_this_month(vesselapi.load_state(db_path), now) >= budget:
+            raise vesselapi.VesselApiError("monthly call budget reached (%d)" % budget)
+        vesselapi.count_call(db_path, now)
+        out["calls"] += 1
+
+    for s in missing(conn):
+        k = s["name"].upper()
+        last = log.get(k) or {}
+        if not force and last.get("at") and (now - parse(last["at"])).days < retry_days and last.get("status") != "saved":
+            out["skipped"].append(s["name"])
+            continue
+        try:
+            cands = _candidates(va, s["name"], spend)
+        except Exception as e:                                   # budget or network: stop the whole run, nothing half-done
+            out["error"] = str(e)
+            break
+        entry = {"at": iso(now), "status": "not_found", "note": "No container ship with this exact name was found. Enter the numbers by hand."}
+        if len(cands) == 1:
+            c = cands[0]
+            try:
+                r = save(conn, cfg, s["name"], c["imo"], c["mmsi"], verify=True, client=zyla)
+                entry = {"at": iso(now), "status": "saved", "note": "Found automatically: IMO %s, MMSI %s%s" % (
+                    c["imo"], c["mmsi"], " (confirmed as %s)" % r["confirmed_as"] if r.get("confirmed_as") else "")}
+                out["saved"].append(s["name"])
+            except ActionError as e:
+                entry = {"at": iso(now), "status": "check_failed", "note": "A match was found (IMO %s, MMSI %s) but it did not pass the check: %s"
+                         % (c["imo"], c["mmsi"], e), "candidates": cands}
+                out["check_failed"].append(s["name"])
+        elif len(cands) > 1:
+            entry = {"at": iso(now), "status": "ambiguous", "candidates": cands,
+                     "note": "%d ships share this name (%s). Choose the right one and enter its numbers." % (
+                         len(cands), "; ".join("IMO %s built %s" % (c["imo"], c.get("built") or "?") for c in cands[:4]))}
+            out["ambiguous"].append(s["name"])
+        else:
+            out["not_found"].append(s["name"])
+        log[k] = entry
+        _save_lookup(db_path, log)
+    return out
 
 
 def imo_ok(s: str) -> bool:

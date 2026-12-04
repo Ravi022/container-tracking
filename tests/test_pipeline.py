@@ -763,6 +763,68 @@ class VesselApiCompareTests(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM vessel_positions").fetchone()[0], 2)   # the comparison never writes positions
 
 
+class AutoLookupTests(unittest.TestCase):
+    class VA:
+        def __init__(self, table): self.table, self.queries = table, []
+        def search(self, name, vessel_type=None, limit=10):
+            self.queries.append((name, vessel_type))
+            return list(self.table.get((name, vessel_type), []))
+
+    class Z:
+        def __init__(self, names): self.names = names
+        def position(self, imo, mmsi, **kw):
+            n = self.names.get(imo)
+            return ({"name": n}, {}) if n else (None, {})
+
+    def setUp(self):
+        import json
+        self.tmp = tempfile.mkdtemp()
+        self.db = os.path.join(self.tmp, "t.db")
+        self.conn = connect(self.db)
+        self.cfg = {"_path": os.path.join(self.tmp, "config.json")}
+        with open(self.cfg["_path"], "w") as f:
+            json.dump({"providers": {"timetocargo": {}}}, f)
+        for i, n in enumerate(["GOOD STAR", "TWIN ONE", "NOBODY", "WRONG SHIP", "SPACE ONE"], 1):
+            self.conn.execute("INSERT INTO bookings(booking_no, vessel, status, closed) VALUES (?,?,?,0)", ("BK%d" % i, n, "Mid Sea"))
+        self.conn.commit()
+        row = lambda n, imo, mmsi, t="Container Ship": {"name": n, "imo": imo, "mmsi": mmsi, "type": t, "flag": "SG", "built": 2010}
+        self.va = self.VA({
+            ("GOOD STAR", "Container Ship"): [row("GOOD STAR", "9245770", "220164000")],
+            ("TWIN ONE", "Container Ship"): [row("TWIN ONE", "9245770", "220164000"), row("TWIN ONE", "9418652", "636019523")],
+            ("WRONG SHIP", "Container Ship"): [row("WRONG SHIP", "9323508", "441399000")],
+            ("SPACE ONE", None): [],
+            ("SPACE%ONE", None): [row("SPACEONE", "9633953", "372723000", "General Cargo"), row("SPACEONE", "9356309", "311000921", "Yacht")]})
+        self.z = self.Z({"9245770": "GOOD STAR", "9323508": "SOMETHING ELSE", "9633953": "SPACE ONE"})
+
+    def test_saves_only_a_single_confirmed_match_and_explains_the_rest(self):
+        import json
+        from tracker import vesselids, vesselapi
+        r = vesselids.auto_resolve(self.conn, self.cfg, self.db, self.va, zyla=self.z)
+        self.assertEqual(sorted(r["saved"]), ["GOOD STAR", "SPACE ONE"])     # the second needed the wildcard retry and ignored the yacht
+        self.assertEqual(r["ambiguous"], ["TWIN ONE"])
+        self.assertEqual(r["not_found"], ["NOBODY"])
+        self.assertEqual(r["check_failed"], ["WRONG SHIP"])                  # found, but Zylalabs says it is another ship
+        with open(self.cfg["_path"]) as f:
+            ids = json.load(f)["providers"]["timetocargo"]["vessel_ids"]
+        self.assertEqual(sorted(ids), ["GOOD STAR", "SPACE ONE"])
+        self.assertEqual(sorted(x["name"] for x in vesselids.missing(self.conn)), ["NOBODY", "TWIN ONE", "WRONG SHIP"])
+        notes = vesselids.load_lookup(self.db)
+        self.assertEqual(notes["TWIN ONE"]["status"], "ambiguous")
+        self.assertIn("did not pass the check", notes["WRONG SHIP"]["note"])
+        self.assertEqual(vesselapi.calls_this_month(vesselapi.load_state(self.db), datetime.now()), r["calls"])
+
+    def test_does_not_retry_too_soon_and_stops_at_the_budget(self):
+        from tracker import vesselids
+        vesselids.auto_resolve(self.conn, self.cfg, self.db, self.va, zyla=self.z)
+        n = len(self.va.queries)
+        again = vesselids.auto_resolve(self.conn, self.cfg, self.db, self.va, zyla=self.z)
+        self.assertEqual(len(self.va.queries), n)                             # tried within the last 7 days: no new calls
+        self.assertEqual(sorted(again["skipped"]), ["NOBODY", "TWIN ONE", "WRONG SHIP"])
+        forced = vesselids.auto_resolve(self.conn, self.cfg, self.db, self.va, zyla=self.z, force=True, budget=0)
+        self.assertIn("budget", forced["error"])                              # a zero budget makes no call at all
+        self.assertEqual(len(self.va.queries), n)
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 
