@@ -63,14 +63,16 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
     const k=SH.sort,val=b=>k==='slip'?slip(b):k==='alerts'?b.open_alerts:b[k];
     rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
     const th=(key,label)=>`<th class="sortable" data-sort="${key}">${label}${SH.sort===key?(SH.dir>0?' &#9650;':' &#9660;'):''}</th>`;
-    $('#shbody').innerHTML=rows.map(b=>`<tr class="click ${b.closed?'closed':''}" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${b.bl_no?'B/L '+esc(b.bl_no)+' · ':''}${b.n_containers||b.known_containers||1} containers${b.buyer?' · '+esc(b.buyer):''}</span></td>
-      <td>${esc(b.pol||'?')} &rarr; ${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
+    $('#shbody').innerHTML=rows.map(b=>`<tr class="click ${b.closed?'closed':''}" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${b.bl_no?'B/L '+esc(b.bl_no):''}</span></td>
+      <td><b>${b.n_containers||b.known_containers||1}</b></td>
+      <td>${esc(b.pol||'?')}</td>
+      <td>${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
       <td>${esc(b.liner||'')}<span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')}</span></td>
       <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':b.status||'Not started')}</span>${!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
       <td>${fd(b.etd_pol)}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td>
-      <td>${b.open_alerts?`<span class="tag ${health(b)}">${b.open_alerts}</span>`:'<span class="muted">None</span>'}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No shipments match. <a href="#/add">Add or import shipments</a></td></tr>';
+      <td>${b.open_alerts?`<span class="tag ${health(b)}">${b.open_alerts}</span>`:'<span class="muted">None</span>'}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">No shipments match. <a href="#/add">Add or import shipments</a></td></tr>';
     $('#shcount').textContent=rows.length+' of '+bk.length+' shipments';
-    $('#shhead').innerHTML='<tr>'+th('booking_no','Shipment')+th('pod','Route')+th('liner','Line / vessel')+th('status','Status')+th('etd_pol','Sailed')+th('eta_pod','ETA')+th('alerts','Alerts')+'</tr>';
+    $('#shhead').innerHTML='<tr>'+th('booking_no','Shipment')+th('n_containers','Containers')+th('pol','Port of loading')+th('pod','Port of destination')+th('liner','Line / vessel')+th('status','Status')+th('etd_pol','Sailed')+th('eta_pod','ETA')+th('alerts','Alerts')+'</tr>';
     $$('[data-sort]').forEach(h=>h.onclick=()=>{SH.dir=SH.sort===h.dataset.sort?-SH.dir:1;SH.sort=h.dataset.sort;draw()});
     $$('#shbody [data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go);
   };
