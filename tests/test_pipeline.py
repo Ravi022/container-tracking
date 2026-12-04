@@ -990,6 +990,32 @@ class PortalRemovalTests(unittest.TestCase):
         self.assertEqual(p.calls, [])
 
 
+class BuyerUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        ins = "INSERT INTO bookings(booking_no, liner, pol, pod, status, group_name, closed) VALUES (?,?,?,?,?,?,0)"
+        self.conn.execute(ins, ("B1", "MAERSK", "Haldia", "Rotterdam", "Mid Sea", "Acme"))
+        self.conn.execute(ins, ("B2", "MAERSK", "Haldia", "Antwerp", "Mid Sea", "Other"))
+        self.conn.commit()
+        self.cfg = {"email": {"mode": "dry-run"}, "group_emails": {"acme": ["buyer@acme.com"]}}
+
+    def test_first_status_is_only_recorded_then_changes_are_mailed_to_the_subscribed_group_only(self):
+        from tracker import notify
+        self.assertEqual(notify.buyer_updates(self.conn, self.cfg, self.tmp), [])           # baseline, nothing mailed
+        self.conn.execute("UPDATE bookings SET status='At POD'")
+        self.conn.commit()
+        sent = notify.buyer_updates(self.conn, self.cfg, self.tmp)
+        self.assertEqual(len(sent), 1)                                                       # B2's group is not subscribed
+        self.assertEqual(notify.buyer_updates(self.conn, self.cfg, self.tmp), [])           # not mailed twice
+        name = os.listdir(os.path.join(self.tmp, "data", "outbox"))[0]
+        with open(os.path.join(self.tmp, "data", "outbox", name)) as f:
+            body = f.read()
+        self.assertIn("To: buyer@acme.com", body)
+        self.assertIn("B1", body)
+        self.assertNotIn("B2", body)
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

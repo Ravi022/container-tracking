@@ -293,3 +293,19 @@ by AIS), and saves the pair **only if exactly one candidate remains and the posi
 stays flagged with a note saying why (several ships share the name, none found, or the check failed). Each ship is tried at most once
 a week, and calls are counted in `data/vesselapi_state.json` and stop at 100 a month (the free plan allows 150). The button
 "Try automatic lookup" on the Vessels page does it on demand. `python3 -m tracker vesselapi` compares VesselAPI with Zylalabs positions.
+
+## Management views
+
+* **Summary** (`#/summary`): one page for the CEO: totals, where everything is, port congestion, top 5 problems, next arrivals, biggest ETA delays. "Print / save as PDF" uses the browser's print dialog. Set `email.summary_to` (Settings, "Morning summary goes to") and the same summary is emailed once a day with the digest.
+* **Calendar** (`#/calendar`): expected arrivals by day for any month; grey means already arrived.
+* **Delays** (`#/delays`): how far each ETA moved since first seen, with the change history and a small chart (click a row), and a **carrier reliability** table per line (share of shipments within 2 days of the first ETA, average and worst change, rollovers).
+* **Track replay**: on a shipment's Vessel tab, plays back every stored position of the ship on a map (needs two or more stored positions).
+
+## Extra alerts and messages
+
+* **Empty not returned** (`empty_return_warn` / `empty_return_crit`, default 5 / 8 days): a box left the discharge port and no "empty returned" event has come. TimeToCargo does not report free days, so these limits are your own.
+* **Port congestion** (`congestion_wait_days`, `congestion_ships`, `congestion_radius_nm`, `congestion_notice_days`): judged from your own shipments only: cargo waiting long at the port, or two or more of your ships at anchor close by. Shipments still due there within 10 days get a warning.
+* **Escalation** (`escalate_hours`, default 24, and `email.escalate_to`): a critical alert nobody acknowledged is emailed once to a second person.
+* **SMS / WhatsApp** (`config.json` -> `sms`: `mode` `dry-run` or `twilio`, `channel`, `from`, `to`; `.env`: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`): each critical alert (not arrival notices) is texted once. Dry-run saves the text in `data/outbox`. For WhatsApp, the sending number must be a Twilio WhatsApp sender.
+* **Buyer emails** (`group_emails`: `{"Group name": ["a@x.com"]}`, Settings -> "Email updates to buyers"): when a shipment in that group changes status, those people get a short update (booking, route, status, ETA; no alerts or notes). A shipment's first status is only recorded. Uses the normal email mode, so nothing leaves while it is `dry-run`.
+* **Stop tracking** on TimeToCargo now deletes the shipment from your TimeToCargo account (found by its tracking number in the active list) so it stops counting against the plan. It cannot be undone there; "Resume" registers it again at the next refresh.

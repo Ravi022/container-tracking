@@ -136,6 +136,7 @@ page(/^#\/settings$/,'settings',async quiet=>{
   if(quiet)return;
   const [s,ln,h]=await Promise.all([api('/api/settings'),api('/api/lines'),api('/api/health')]);
   const ok=(v,yes,no)=>v?`<span class="tag ok">${yes}</span>`:`<span class="tag warn">${no}</span>`;
+  const rowGe=(g,a)=>`<div class="gerow" style="display:grid;grid-template-columns:1fr 2fr auto;gap:8px;margin-bottom:6px"><input class="gk" list="geGroups" value="${esc(g)}" placeholder="Group name" aria-label="Group name"><input class="gv" value="${esc(a)}" placeholder="buyer@company.com, other@company.com" aria-label="Email addresses"><button type="button" class="btn sm" data-germ>Remove</button></div>`;
   const rowSc=(k,v)=>`<div class="scrow" style="display:grid;grid-template-columns:1fr 110px auto;gap:8px;margin-bottom:6px"><input class="sk" value="${esc(k)}" aria-label="Line name"><input class="sv" value="${esc(v)}" maxlength="5" aria-label="SCAC code"><button type="button" class="btn sm" data-rm>Remove</button></div>`;
   setView(`<h2 class="pg">Settings</h2><p class="pgsub">Changes are saved to config.json on the server. Passwords and API keys are never shown or stored here; they live in the .env file.</p>
     <div class="card"><h3>Alert thresholds</h3><div class="pad"><div class="form">${THR.map(([k,l,hint])=>`<div><label for="t_${k}">${l}</label><input id="t_${k}" type="number" min="0" value="${s.thresholds[k]}">${hint?`<span class="sub">${hint}</span>`:''}</div>`).join('')}</div></div></div>
@@ -146,6 +147,9 @@ page(/^#\/settings$/,'settings',async quiet=>{
       <div><label for="m_sum">Morning summary goes to (CEO)</label><textarea id="m_sum" rows="2">${esc((s.email.summary_to||[]).join('\n'))}</textarea></div>
       <div><label for="m_cc">Copy (CC)</label><textarea id="m_cc" rows="2">${esc((s.email.cc||[]).join('\n'))}</textarea></div>
       <div><label>Sending account</label><div class="muted" style="padding-top:6px">${esc(s.email.smtp_host||'')} ${s.email.from?'&middot; from '+esc(s.email.from):'&middot; from the login mailbox'}</div><button type="button" class="btn" id="mTest" style="margin-top:8px">Send a test email</button></div></div></div></div>
+    <div class="card"><h3>Email updates to buyers<span class="r"><button type="button" class="btn sm" id="geAdd">Add group</button></span></h3><div class="pad"><p class="muted" style="margin-top:0">Opt-in, per group (the group name you give shipments). When the status of a shipment in that group changes, these people get a short email with the booking, route, status and ETA. They never see alerts or notes. A shipment's first status is only recorded, so nobody is mailed for what already happened.</p>
+      <datalist id="geGroups">${(s.groups||[]).map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
+      <div id="geList">${Object.entries(s.group_emails||{}).map(([g,a])=>rowGe(g,a.join(', '))).join('')}</div></div></div>
     <div class="card"><h3>SMS / WhatsApp for critical alerts</h3><div class="pad"><div class="form">
       <div><label for="s_mode">Mode</label><select id="s_mode"><option value="dry-run" ${(s.sms||{}).mode!=='twilio'?'selected':''}>Dry run (save the text, send nothing)</option><option value="twilio" ${(s.sms||{}).mode==='twilio'?'selected':''}>Send for real (Twilio)</option></select></div>
       <div><label for="s_ch">Channel</label><select id="s_ch"><option value="sms" ${(s.sms||{}).channel!=='whatsapp'?'selected':''}>SMS</option><option value="whatsapp" ${(s.sms||{}).channel==='whatsapp'?'selected':''}>WhatsApp</option></select></div>
@@ -167,9 +171,11 @@ page(/^#\/settings$/,'settings',async quiet=>{
     <div class="bar"><button class="btn pri" id="saveSet">Save settings</button></div>`);
   const lines=id=>$('#'+id).value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
   const bindRm=()=>$$('[data-rm]').forEach(b=>b.onclick=()=>b.closest('.scrow').remove());bindRm();
+  const bindGe=()=>$$('[data-germ]').forEach(b=>b.onclick=()=>b.closest('.gerow').remove());bindGe();
+  $('#geAdd').onclick=()=>{$('#geList').insertAdjacentHTML('beforeend',rowGe('',''));bindGe()};
   $('#scAdd').onclick=()=>{$('#scList').insertAdjacentHTML('beforeend',rowSc('',''));bindRm()};
   const collect=()=>{const th={};THR.forEach(([k])=>th[k]=$('#t_'+k).value);const sc={};$$('.scrow').forEach(r=>{const k=$('.sk',r).value.trim(),v=$('.sv',r).value.trim();if(k||v)sc[k]=v});
-    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),escalate_to:lines('m_esc'),summary_to:lines('m_sum'),cc:lines('m_cc')},sms:{mode:$('#s_mode').value,channel:$('#s_ch').value,from:$('#s_from').value,to:lines('s_to')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
+    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),escalate_to:lines('m_esc'),summary_to:lines('m_sum'),cc:lines('m_cc')},group_emails:Object.fromEntries($$('.gerow').map(r=>[$('.gk',r).value.trim(),$('.gv',r).value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean)]).filter(x=>x[0])),sms:{mode:$('#s_mode').value,channel:$('#s_ch').value,from:$('#s_from').value,to:lines('s_to')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
   $('#saveSet').onclick=async()=>{try{await post('/api/settings',collect());toast('Settings saved','good')}catch(e){toast(e.message,'bad')}};
   $('#mTest').onclick=async()=>{try{await post('/api/settings',collect())}catch(e){return toast(e.message,'bad')}
     const mode=$('#m_mode').value,to=lines('m_to').join(', ')||'nobody';

@@ -184,6 +184,16 @@ def save_settings(cfg: Dict, data: Dict) -> None:
             sms["from"] = re.sub(r"[\s()-]", "", d.get("from") or "")
             if sms["from"] and not notify.PHONE.match(sms["from"]):
                 raise ActionError("The sending number must look like +14155238886")
+    group_emails = None
+    if isinstance(data.get("group_emails"), dict):
+        group_emails = {}
+        for g, addrs in data["group_emails"].items():
+            addrs = [a.strip() for a in addrs if a.strip()]
+            bad = [a for a in addrs if not EMAIL.match(a)]
+            if bad:
+                raise ActionError("Not a valid email address: %s" % ", ".join(bad))
+            if g.strip() and addrs:
+                group_emails[g.strip()] = addrs
     path = cfg.get("_path")
     if not path or os.path.basename(path) != "config.json":
         raise ActionError("No config.json to save to. Copy config.example.json to config.json first.")
@@ -193,6 +203,8 @@ def save_settings(cfg: Dict, data: Dict) -> None:
     disk.setdefault("email", {}).update(email)
     if mode:
         disk["email"]["mode"] = mode
+    if group_emails is not None:
+        disk["group_emails"] = group_emails
     if sms is not None:
         disk.setdefault("sms", {}).update(sms)
     if "avoid_red_sea" in (data.get("map") or {}):
@@ -213,5 +225,6 @@ def save_settings(cfg: Dict, data: Dict) -> None:
     cfg.setdefault("email", {}).update({k: disk["email"][k] for k in disk["email"]})
     cfg["map"] = disk.get("map", {})
     cfg["sms"] = disk.get("sms", {})
+    cfg["group_emails"] = disk.get("group_emails", {})
     cfg["scac_map"] = disk.get("scac_map", {})
     cfg["_scac"] = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in cfg["scac_map"].items()}

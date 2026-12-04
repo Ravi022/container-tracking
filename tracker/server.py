@@ -426,6 +426,8 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json({
                     "thresholds": {**DEFAULTS, **cfg.get("thresholds", {})},
                     "email": {k: v for k, v in (cfg.get("email") or {}).items() if k in ("mode", "to", "cc", "critical_to", "escalate_to", "summary_to", "from", "smtp_host", "smtp_port")},
+                    "group_emails": cfg.get("group_emails") or {},
+                    "groups": [r[0] for r in conn.execute("SELECT DISTINCT group_name FROM bookings WHERE group_name IS NOT NULL AND group_name!='' ORDER BY group_name")],
                     "sms": {k: v for k, v in (cfg.get("sms") or {}).items() if k in ("mode", "channel", "from", "to")},
                     "map": cfg.get("map", {}), "scac_map": cfg.get("scac_map", {}), "provider": cfg.get("provider"),
                     "secrets_present": {"vendor_api_key": bool(os.environ.get("TERMINAL49_API_KEY")),

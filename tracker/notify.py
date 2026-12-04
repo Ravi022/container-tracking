@@ -83,3 +83,44 @@ def clean_numbers(values: List[str]) -> List[str]:
             raise ValueError("Not a phone number with country code (like +919876543210): %s" % v)
         out.append(v)
     return out
+
+
+def buyer_updates(conn, cfg: Dict, root: str = ".", now: datetime = None) -> List[str]:
+    """E-mail the people subscribed to a group when the status of one of its shipments changes.
+
+    Opt-in: only groups listed in config.json "group_emails" ({"Group name": ["a@x.com", ...]}) are mailed. The first time a shipment is
+    seen its current status is only recorded, nobody is mailed. Recipients get the booking, route, status, vessel and ETA, never alerts or notes."""
+    from html import escape
+    from .alerts import send_email
+    now = now or datetime.now()
+    subs = {str(k).strip().lower(): [a for a in v if a] for k, v in (cfg.get("group_emails") or {}).items() if v}
+    sent: List[str] = []
+    changes: Dict[str, List] = {}
+    for b in conn.execute("SELECT * FROM bookings WHERE closed=0").fetchall():
+        status = b["status"] or "Not started"
+        if b["notified_status"] is None:
+            conn.execute("UPDATE bookings SET notified_status=? WHERE id=?", (status, b["id"]))
+            continue
+        if b["notified_status"] == status:
+            continue
+        g = (b["group_name"] or "").strip().lower()
+        if g in subs:
+            changes.setdefault(g, []).append((b, b["notified_status"], status))
+        conn.execute("UPDATE bookings SET notified_status=? WHERE id=?", (status, b["id"]))
+    for g, items in changes.items():
+        subject = "Shipment update: %s" % (items[0][0]["booking_no"] if len(items) == 1 else "%d shipments" % len(items))
+        rows = "".join(
+            "<tr><td style='padding:8px 10px;border-bottom:1px solid #e3e7ee'><b>%s</b><br><span style='color:#5a6678'>%s to %s</span></td>"
+            "<td style='padding:8px 10px;border-bottom:1px solid #e3e7ee'>%s &rarr; <b>%s</b>%s</td></tr>" % (
+                escape(b["booking_no"]), escape(b["pol"] or "?"), escape(b["pod"] or "?"), escape(old), escape(new),
+                "<br><span style='color:#5a6678'>ETA %s</span>" % escape(str(b["eta_pod"])[:10]) if b["eta_pod"] else "") for b, old, new in items)
+        html = ("<div style='font-family:Segoe UI,Arial,sans-serif;max-width:640px;color:#0f1a2b'><h2 style='margin:0 0 10px'>%s</h2>"
+                "<table style='width:100%%;border-collapse:collapse'>%s</table><p style='color:#8a94a6;font-size:12px'>Automatic status update.</p></div>") % (escape(subject), rows)
+        text = "\n".join("%s (%s to %s): %s -> %s%s" % (b["booking_no"], b["pol"] or "?", b["pod"] or "?", old, new,
+                                                      ", ETA " + str(b["eta_pod"])[:10] if b["eta_pod"] else "") for b, old, new in items)
+        try:
+            sent.append("%s: %s" % (subject, send_email(cfg, subject, text, html, root=root, to_override=subs[g])))
+        except Exception as e:                                  # one failed mail must not stop the others
+            sent.append("%s: FAILED %s" % (subject, e))
+    conn.commit()
+    return sent

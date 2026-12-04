@@ -112,6 +112,12 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                         result["escalation"] = alerts.escalate(conn, cfg, now, root)
                         try:
                             from . import notify
+                            result["buyer_updates"] = notify.buyer_updates(conn, cfg, root, now)
+                        except Exception as e:
+                            result["buyer_updates_error"] = str(e)
+                            log("buyer updates failed: %s" % e)
+                        try:
+                            from . import notify
                             result["texts"] = notify.critical_text(conn, cfg, root)
                         except Exception as e:               # a failed text never stops the cycle
                             result["texts_error"] = str(e)
