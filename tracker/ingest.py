@@ -57,6 +57,9 @@ def _reference(conn, b) -> Reference:
 
 def _store(conn, b, res, provider, now) -> None:
     """Write everything the vendor returned for one booking."""
+    if res.container_nos and len(res.container_nos) != (b["n_containers"] or 0):
+        # the vendor lists the real boxes: trust it over the number typed in the report
+        conn.execute("UPDATE bookings SET n_containers=? WHERE id=?", (len(res.container_nos), b["id"]))
     for c in res.container_nos:
         i = res.container_info.get(c, {})
         conn.execute("INSERT OR IGNORE INTO containers(booking_id, container_no) VALUES (?,?)", (b["id"], c))
