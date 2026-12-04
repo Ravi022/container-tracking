@@ -75,6 +75,7 @@ def run(argv=None) -> int:
     p.add_argument("--pod", help='destination, e.g. "Casablanca, Morocco"')
     p.add_argument("--containers", type=int, default=1)
     p.add_argument("--bl")
+    sub.add_parser("portal", help="add every shipment found in your TimeToCargo account that we do not have yet, then sync them")
     p = sub.add_parser("track", help="stop or resume vendor tracking of one booking (stopping saves trial quota)")
     p.add_argument("action", choices=["stop", "resume"])
     p.add_argument("--booking", required=True)
@@ -166,6 +167,28 @@ def run(argv=None) -> int:
                      (a.booking, a.bl, a.liner.upper(), scac, "Kolkata", port or None, country or None, a.containers, iso(datetime.now())))
         conn.commit()
         print("saved booking %s (%s, code %s)" % (a.booking, a.liner.upper(), scac))
+    elif a.cmd == "portal":
+        from .actions import add_booking, ActionError
+        prov = get_provider("timetocargo", cfg)
+        have = {r[0] for r in conn.execute("SELECT booking_no FROM bookings UNION SELECT bl_no FROM bookings WHERE bl_no IS NOT NULL")}
+        back = {v: k for k, v in __import__("tracker.providers.timetocargo", fromlist=["SCAC_MAP"]).SCAC_MAP.items() if k != v}
+        added = 0
+        for it in prov.list_portal():
+            if it["number"] in have:
+                continue
+            scac = back.get(it["scac"], it["scac"])
+            data = {"booking_no" if it["kind"] != "bl" else "booking_no": it["number"], "liner": (it["line"] or scac or "").upper(),
+                    "scac": scac, "pol": it["pol"], "pod": it["pod"], "n_containers": len(it["containers"]) or 1,
+                    "container_nos": ",".join(it["containers"]), "flow": "Export"}
+            if it["kind"] == "bl":
+                data["bl_no"] = it["number"]
+            try:
+                add_booking(conn, cfg, data)
+                added += 1
+                print("added %s (%s) %s -> %s" % (it["number"], data["liner"], it["pol"], it["pod"]))
+            except ActionError as e:
+                print("skipped %s: %s" % (it["number"], e))
+        print("added %d new shipment(s) from the portal" % added)
     elif a.cmd == "sync":
         print(ingest.sync(conn, get_provider(a.provider or cfg.get("provider", "terminal49"), cfg)))
     elif a.cmd == "alerts":

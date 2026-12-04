@@ -150,6 +150,28 @@ class TimeToCargoProvider(TrackingProvider):
         doc = self._call("/tracking", params)
         return self.parse(doc, now)
 
+    def list_portal(self):
+        """Every active shipment in your TimeToCargo account (the list call is not billed). Each item:
+        {number, kind, scac, line, pol, pod, n_containers, containers}."""
+        out, page = [], 1
+        while True:
+            doc = self._call("/shipments", {"limit": 100, "page": page, "status": "ACTIVE"})
+            blk = (doc.get("data") or {})
+            for s in blk.get("data") or []:
+                t = s.get("tracked_item") or {}
+                d = ((t.get("data") or {}).get("data")) or {}
+                r = self.parse({"success": True, "status": "OK", "data": d}, datetime.now()) if d else None
+                comp = (d.get("summary") or {}).get("company") or {}
+                scacs = comp.get("scacs") or []
+                out.append({"number": s.get("track_number") or t.get("track_number"), "kind": t.get("track_number_type"),
+                            "scac": scacs[0] if scacs else None, "line": comp.get("name"),
+                            "pol": r.pol if r else None, "pod": r.pod if r else None,
+                            "containers": list(r.container_nos) if r else []})
+            meta = blk.get("meta") or {}
+            if page >= int(meta.get("totalPages") or 1):
+                return out
+            page += 1
+
     def parse(self, doc: Dict, now: datetime) -> ProviderResult:
         """Turn the vendor's answer into our result. Kept apart from the network call so it can be tested on recorded answers."""
         data = doc.get("data") or {}
