@@ -30,20 +30,26 @@ page(/^#\/?$/,'overview',async quiet=>{
   const need=al.filter(a=>!a.ack_at);
   const t=(l,v,s,k,href)=>`<a href="${href}" style="text-decoration:none;color:inherit"><div class="tile" style="--k:${k}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></a>`;
   const soon=open.filter(b=>b.eta_pod&&b.status!=='Delivered').sort((a,b)=>a.eta_pod<b.eta_pod?-1:1).slice(0,8);
-  const stats=['Mid Sea','Transshipment','At POD','By Rail','At POL','At plant','Delivered'].map(s=>[s,open.filter(b=>b.status===s).reduce((n,b)=>n+cnt(b),0)]).filter(x=>x[1]);
+  const ORDER=[['At plant','At plant','At the plant, not yet dispatched'],['By Rail','On the way to port','By rail to the port'],['At POL','At loading port','Waiting at the port of loading'],
+    ['','Not started','Not on a ship yet (no sailing reported)'],['Mid Sea','At sea','On a ship'],['Transshipment','At transshipment port','At a transfer port'],
+    ['At POD','At destination','Arrived at the port of destination'],['Delivered','Delivered','Delivered']];
+  const known=ORDER.map(o=>o[0]);
+  const stOf=b=>known.includes(b.status||'')?(b.status||''):'other';
+  const total=open.reduce((n,b)=>n+cnt(b),0);
+  const stats=[...ORDER.map(([k,l])=>[k,l]),['other','Other status']].map(([k,l])=>[k,open.filter(b=>stOf(b)===k).reduce((n,b)=>n+cnt(b),0),l]).filter(x=>x[1]);
+  const stTile=([k,n,l])=>{const o=ORDER.find(x=>x[0]===k);return t(l,n,(o?o[2]:'Status not recognised')+' &middot; '+Math.round(100*n/(total||1))+'%',k==='Mid Sea'?'var(--accent)':k==='Transshipment'||k==='At POL'||k===''?'var(--warn)':k==='At POD'||k==='Delivered'?'var(--ok)':'var(--accent)','#/shipments')};
   const max=Math.max(1,...stats.map(x=>x[1]));
   setView(`<h2 class="pg">Overview</h2><p class="pgsub">Every open shipment at a glance.</p>
-    <div class="tiles">${t('Open shipments',open.length,open.reduce((n,b)=>n+cnt(b),0)+' containers','var(--accent)','#/shipments')+
-      t('At sea',by('Mid Sea'),'containers','var(--accent)','#/shipments')+t('At transshipment port',by('Transshipment'),'containers','var(--warn)','#/shipments')+
-      t('At destination',by('At POD'),'containers','var(--ok)','#/shipments')+
+    <div class="tiles">${t('Open shipments',open.length,total+' containers in total','var(--accent)','#/shipments')+stats.map(stTile).join('')+
       t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts')}</div>
+    <p class="muted" style="margin:-4px 0 10px;font-size:12.5px">Container count by status: ${stats.map(x=>x[1]+' '+(x[2]||x[0]).toLowerCase()).join(' + ')} = ${total} containers.</p>
     <div class="card"><h3>Live map<span class="r"><a href="#/map">Open full map</a></span></h3><div class="mapbox" id="ovmap"></div><div class="mapnote">${mapLegend(mp.bookings.some(b=>b.position&&b.position.source==='estimated'))}</div></div>
     <div class="grid2">
       <div class="card"><h3>Needs attention<span class="r"><a href="#/alerts">All alerts</a></span></h3><div class="pad">${need.length?need.slice(0,6).map(a=>alertCard(a,null,true)).join(''):'<div class="empty">Nothing needs attention. Everything tracked is on plan.</div>'}</div></div>
       <div class="card"><h3>Arriving next<span class="r"><a href="#/shipments">All shipments</a></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Destination</th><th>ETA</th><th>In</th></tr></thead><tbody>
         ${soon.map(b=>{const d=daysTo(b.eta_pod);return `<tr class="click" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${esc(b.liner||'')}</span></td><td>${esc(b.pod||'')}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td><td>${d==null?'':d<0?'<span class="tag crit">'+(-d)+'d late</span>':d+' days'}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">No shipments yet. <a href="#/add">Add one</a></td></tr>'}</tbody></table></div></div>
     </div>
-    <div class="card"><h3>Containers by status</h3><div class="pad">${stats.map(([s,n])=>`<div class="hbar"><span>${esc(s)}</span><span class="t"><i style="width:${n/max*100}%"></i></span><b>${n}</b></div>`).join('')||'<span class="muted">No data yet</span>'}</div></div>`);
+    <div class="card"><h3>Containers by status</h3><div class="pad">${stats.map(([k,n,s])=>`<div class="hbar"><span>${esc(s)}</span><span class="t"><i style="width:${n/max*100}%"></i></span><b>${n}</b></div>`).join('')||'<span class="muted">No data yet</span>'}</div></div>`);
   $$('[data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go);
   bindAlerts(al,()=>route(true));
   drawMap($('#ovmap'),mp.bookings,{keep:true});
