@@ -238,6 +238,9 @@ class TimeToCargoProvider(TrackingProvider):
             planned = sorted((e for e in res.events if e.vessel), key=lambda e: e.ts)
             if planned:
                 res.vessel, res.voyage = planned[0].vessel, planned[0].voyage
+                ids = self.vessel_ids.get(res.vessel.upper())
+                if ids and ids.get("imo"):
+                    res.vessel_imo = str(ids["imo"])
         for name, ids in self.vessel_ids.items():
             if ids.get("imo") and ids.get("mmsi") and any((e.vessel or "").upper() == name for e in res.events):
                 res.vessels.append({"imo": str(ids["imo"]), "name": name, "mmsi": str(ids["mmsi"])})

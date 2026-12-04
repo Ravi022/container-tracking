@@ -1,0 +1,55 @@
+{
+  "provider": "timetocargo",
+  "db_path": "data/tracker.db",
+  "thresholds": {
+    "plant_dwell_days": 7,
+    "plant_to_sail_days": 10,
+    "eta_slip_warn": 2,
+    "eta_slip_crit": 5,
+    "hub_wait_warn": 3,
+    "hub_wait_crit": 6,
+    "stale_hours": 24,
+    "penalty_buffer_days": 3,
+    "free_time_warn_days": 2
+  },
+  "email": {
+    "mode": "smtp",
+    "smtp_host": "smtp.office365.com",
+    "smtp_port": 587,
+    "use_starttls": true,
+    "username_env": "SMTP_USER",
+    "password_env": "SMTP_PASSWORD",
+    "from": "",
+    "to": [
+      "himanshu.kumar@rashmigroup.com"
+    ],
+    "cc": [],
+    "critical_to": []
+  },
+  "scac_map": {
+    "MAERSK": "MAEU",
+    "ONE": "ONEY",
+    "CMA CGM": "CMDU",
+    "MSC": "MSCU",
+    "HAPAG-LLOYD": "HLCU",
+    "WAN HAI": "WHLC",
+    "PIL": "PCIU",
+    "COSCO": "COSU",
+    "EVERGREEN": "EGLV",
+    "ESL": "ESPU"
+  },
+  "providers": {
+    "terminal49": {
+      "api_key_env": "TERMINAL49_API_KEY",
+      "base_url": "https://api.terminal49.com/v2"
+    }
+  },
+  "map": {
+    "avoid_red_sea": false,
+    "max_position_age_h": 48
+  },
+  "zylalabs": {
+    "min_gap_minutes": 360,
+    "reserve_calls": 25
+  }
+}
