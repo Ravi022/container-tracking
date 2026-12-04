@@ -60,11 +60,39 @@ function detVessel(d){
   const hst=`<div class="card"><h3>Position history<span class="r"><button class="btn sm" id="vPoll">Get a new position now (uses 1 call)</button> <a class="btn sm" href="/api/export/vessel_positions.csv">Export CSV</a></span></h3>
     <div class="wrap"><table><thead><tr><th>Time</th><th>Source</th><th>Position</th><th>Speed</th><th>Heading</th><th>Status</th><th>Sea area</th><th>Heading for</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="empty">No positions stored yet.</td></tr>'}</tbody></table></div>
     <p class="muted" style="font-size:12.5px;padding:0 16px 12px">Every position we receive is kept. They form the green track on the map.</p></div>`;
-  return bestEtaBox(d.best_eta,b)+tiles+legsCard(d)+portCallsCard(d)+`<div class="grid2">${live}${voy}</div><div class="grid2">${ship}<div></div></div>`+hst;
+  return bestEtaBox(d.best_eta,b)+tiles+replayCard(hist)+legsCard(d)+portCallsCard(d)+`<div class="grid2">${live}${voy}</div><div class="grid2">${ship}<div></div></div>`+hst;
+}
+/* Track replay: plays back every stored position of the ship, oldest first. */
+function replayCard(hist){
+  if((hist||[]).length<2)return '<div class="card"><h3>Track replay</h3><div class="pad"><span class="muted">Needs at least two stored positions. One is added each time the ship is polled.</span></div></div>';
+  return `<div class="card"><h3>Track replay<span class="r muted" style="font-size:12.5px" id="rpInfo"></span></h3><div class="pad">
+    <div id="rpMap" style="height:340px;border-radius:10px;margin-bottom:10px"></div>
+    <div class="bar" style="margin:0;align-items:center"><button class="btn pri" id="rpPlay">Play</button><input type="range" id="rpSlide" min="0" value="0" style="flex:1" aria-label="Position in the track">
+    <select id="rpSpeed" aria-label="Speed"><option value="700">Slow</option><option value="350" selected>Normal</option><option value="120">Fast</option></select></div></div></div>`;
+}
+function bindReplay(d){
+  const el=$('#rpMap');if(!el||typeof L==='undefined')return;
+  const pts=[...(d.vessel_positions||[])].sort((a,b)=>a.ts<b.ts?-1:1);if(pts.length<2)return;
+  const m=drawMap(el,[],{fit:false,key:'replay'});if(!m)return;
+  const ll=pts.map(p=>[p.lat,p.lon]);
+  L.polyline(ll,{color:'#9fb0c8',weight:3,dashArray:'4 6'}).addTo(m);m.fitBounds(ll,{padding:[30,30],maxZoom:7});
+  const done=L.polyline([ll[0]],{color:'#0e8f6a',weight:4}).addTo(m);
+  const mk=L.marker(ll[0],{icon:shipIcon(pts[0].heading||pts[0].course,'#0e8f6a')}).addTo(m);
+  const sl=$('#rpSlide'),btn=$('#rpPlay');sl.max=pts.length-1;
+  const show=i=>{const p=pts[i];done.setLatLngs(ll.slice(0,i+1));mk.setLatLng(ll[i]);mk.setIcon(shipIcon(p.heading||p.course,'#0e8f6a'));sl.value=i;
+    $('#rpInfo').textContent=fdt(p.ts)+(p.speed_knots!=null?' \u00b7 '+p.speed_knots+' kn':'')+' \u00b7 '+(p.src==='SAT'?'satellite':'terrestrial')+' ('+(i+1)+' of '+pts.length+')'};
+  let timer=null;const stop=()=>{clearInterval(timer);timer=null;btn.textContent='Play'};
+  btn.onclick=()=>{if(timer){stop();return}
+    if(+sl.value>=pts.length-1)show(0);btn.textContent='Pause';
+    timer=setInterval(()=>{const n=+sl.value+1;if(n>=pts.length){stop();return}show(n)},+$('#rpSpeed').value)};
+  $('#rpSpeed').onchange=()=>{if(timer){stop();btn.click()}};
+  sl.oninput=()=>{stop();show(+sl.value)};
+  show(0);
 }
 const NAVNAME={0:'Under way (engine)',1:'At anchor',2:'Not under command',3:'Restricted manoeuvrability',4:'Constrained by draught',5:'Moored',6:'Aground',7:'Fishing',8:'Under way (sailing)',15:'Not defined'};
 
 function bindVessel(d,reload){
+  bindReplay(d);
   const v=vesselOf(d),btn=$('#vPoll');if(!btn||!v)return;
   btn.onclick=()=>confirmBox('Get a new position?','This asks the vessel data vendor about <b>'+esc(v.name)+'</b> and uses one paid call from your plan, unless nothing is newer.',async()=>{
     btn.disabled=true;try{const r=await post('/api/vessels/poll',{imo:v.imo});toast(r.new_position?'New position stored':'Nothing newer yet',r.new_position?'good':'');reload()}catch(e){toast(e.message,'bad');btn.disabled=false}},'Get position');
