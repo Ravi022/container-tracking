@@ -937,6 +937,37 @@ class CongestionTests(unittest.TestCase):
         self.assertEqual(c["anchored_ships"], ["S1", "S2"])
 
 
+class TextMessageTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        self.conn.execute("INSERT INTO bookings(booking_no, liner, pod, status, closed) VALUES ('B1','MAERSK','Rotterdam','Mid Sea',0)")
+        ins = "INSERT INTO alerts(booking_id, rule, key, severity, title, status, created_at) VALUES (1,?,?,?,?,'new','2026-12-10 08:00:00')"
+        self.conn.execute(ins, ("hold", "a", "crit", "Hold on box"))
+        self.conn.execute(ins, ("eta_slip", "b", "warn", "Slipping"))
+        self.conn.execute(ins, ("arrival", "c", "crit", "Arrives"))
+        self.conn.commit()
+
+    def test_critical_alerts_are_texted_once_and_dry_run_sends_nothing(self):
+        from tracker import notify
+        cfg = {"sms": {"mode": "dry-run", "channel": "whatsapp", "to": ["+919876543210"]}}
+        self.assertIn("saved to", notify.critical_text(self.conn, cfg, self.tmp))
+        self.assertEqual(notify.critical_text(self.conn, cfg, self.tmp), "nothing to text")
+        files = os.listdir(os.path.join(self.tmp, "data", "outbox"))
+        with open(os.path.join(self.tmp, "data", "outbox", files[0])) as f:
+            body = f.read()
+        self.assertIn("Hold on box", body)
+        self.assertNotIn("Slipping", body)                                  # warnings are not texted
+        self.assertNotIn("Arrives", body)                                   # nor arrival notices
+        self.assertEqual(notify.critical_text(self.conn, {}, self.tmp), "no phone numbers set")
+
+    def test_phone_numbers_need_a_country_code(self):
+        from tracker import notify
+        self.assertEqual(notify.clean_numbers(["+91 98765-43210", ""]), ["+919876543210"])
+        with self.assertRaises(ValueError):
+            notify.clean_numbers(["9876543210"])
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

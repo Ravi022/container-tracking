@@ -110,6 +110,12 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                     if not dry_run:
                         result["alerts_sent"] = alerts.send_new_alerts(conn, cfg, root)
                         result["escalation"] = alerts.escalate(conn, cfg, now, root)
+                        try:
+                            from . import notify
+                            result["texts"] = notify.critical_text(conn, cfg, root)
+                        except Exception as e:               # a failed text never stops the cycle
+                            result["texts_error"] = str(e)
+                            log("text message failed: %s" % e)
                     log("alerts: %s sent: %s" % (result["alerts"], result.get("alerts_sent")))
                 except Exception as e:
                     result["alerts_error"] = str(e)

@@ -248,6 +248,9 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 subj, text, html = insights.summary_email(conn, datetime.now())
                 to = (cfg.get("email") or {}).get("summary_to") or None
                 return self._json({"ok": True, "result": alerts.send_email(cfg, subj, text, html, root=root, to_override=to)})
+            if path == "/api/sms/test":
+                from . import notify
+                return self._json({"ok": True, "result": notify.send_text(cfg, "Test message from the container tracking system. No action needed.", root)})
             if path == "/api/alerts/run":
                 found = alerts.refresh_alerts(conn, datetime.now(), alerts.settings(cfg))
                 msg = alerts.send_new_alerts(conn, cfg, root) if d.get("send") else "not emailed"
@@ -418,9 +421,11 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json({
                     "thresholds": {**DEFAULTS, **cfg.get("thresholds", {})},
                     "email": {k: v for k, v in (cfg.get("email") or {}).items() if k in ("mode", "to", "cc", "critical_to", "escalate_to", "summary_to", "from", "smtp_host", "smtp_port")},
+                    "sms": {k: v for k, v in (cfg.get("sms") or {}).items() if k in ("mode", "channel", "from", "to")},
                     "map": cfg.get("map", {}), "scac_map": cfg.get("scac_map", {}), "provider": cfg.get("provider"),
                     "secrets_present": {"vendor_api_key": bool(os.environ.get("TERMINAL49_API_KEY")),
                                         "smtp_login": bool(os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASSWORD")),
+                                        "twilio": bool(os.environ.get("TWILIO_ACCOUNT_SID") and os.environ.get("TWILIO_AUTH_TOKEN")),
                                         "webhook_secret": bool(os.environ.get("TERMINAL49_WEBHOOK_SECRET")),
                                         "dashboard_password": bool(os.environ.get("DASHBOARD_PASSWORD"))}})
             if path == "/api/template.xlsx":

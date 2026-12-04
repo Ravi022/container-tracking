@@ -146,6 +146,12 @@ page(/^#\/settings$/,'settings',async quiet=>{
       <div><label for="m_sum">Morning summary goes to (CEO)</label><textarea id="m_sum" rows="2">${esc((s.email.summary_to||[]).join('\n'))}</textarea></div>
       <div><label for="m_cc">Copy (CC)</label><textarea id="m_cc" rows="2">${esc((s.email.cc||[]).join('\n'))}</textarea></div>
       <div><label>Sending account</label><div class="muted" style="padding-top:6px">${esc(s.email.smtp_host||'')} ${s.email.from?'&middot; from '+esc(s.email.from):'&middot; from the login mailbox'}</div><button type="button" class="btn" id="mTest" style="margin-top:8px">Send a test email</button></div></div></div></div>
+    <div class="card"><h3>SMS / WhatsApp for critical alerts</h3><div class="pad"><div class="form">
+      <div><label for="s_mode">Mode</label><select id="s_mode"><option value="dry-run" ${(s.sms||{}).mode!=='twilio'?'selected':''}>Dry run (save the text, send nothing)</option><option value="twilio" ${(s.sms||{}).mode==='twilio'?'selected':''}>Send for real (Twilio)</option></select></div>
+      <div><label for="s_ch">Channel</label><select id="s_ch"><option value="sms" ${(s.sms||{}).channel!=='whatsapp'?'selected':''}>SMS</option><option value="whatsapp" ${(s.sms||{}).channel==='whatsapp'?'selected':''}>WhatsApp</option></select></div>
+      <div><label for="s_from">Sending number (from your Twilio account)</label><input id="s_from" value="${esc((s.sms||{}).from||'')}" placeholder="+14155238886"></div>
+      <div><label for="s_to">Send to (one number per line, with country code)</label><textarea id="s_to" rows="3" placeholder="+919876543210">${esc(((s.sms||{}).to||[]).join('\n'))}</textarea></div></div>
+      <p class="muted" style="font-size:12.5px">${ok(s.secrets_present.twilio,'Twilio login set','Twilio login missing (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN in .env)')} Each critical alert is texted once.</p><button type="button" class="btn" id="sTest">Send a test message</button></div></div>
     <div class="card"><h3>Map</h3><div class="pad"><label style="display:flex;gap:8px;align-items:center;font-size:14px;font-weight:500;color:var(--ink)"><input type="checkbox" id="mp_red" ${(s.map||{}).avoid_red_sea?'checked':''}> Draw routes round Africa instead of through the Red Sea and Suez</label></div></div>
     <div class="card"><h3>Shipping lines<span class="r"><button type="button" class="btn sm" id="scAdd">Add line</button></span></h3><div class="pad"><p class="muted" style="margin-top:0">The code (SCAC) tells the vendor which line to ask. Lines the vendor does not support will show as "Not registered yet" on the Add / Import page.</p><div id="scList">${Object.entries(s.scac_map||{}).map(([k,v])=>rowSc(k,v)).join('')}</div></div>
       <div class="wrap"><table><thead><tr><th>Line in use</th><th>Code</th><th>Shipments</th><th>Registered with vendor</th><th>Fields the line supplies</th></tr></thead><tbody>${ln.lines.map(l=>`<tr><td>${esc(l.liner||'')}</td><td class="mono">${esc(l.scac||'')}</td><td>${l.bookings}</td><td>${l.tracked}</td><td>${l.vendor&&l.vendor.provides?l.vendor.provides.map(k=>`<span class="tag ok">${esc(fname(k))}</span>`).join(''):'<span class="muted">Not known yet</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No shipments yet</td></tr>'}</tbody></table></div></div>
@@ -163,11 +169,14 @@ page(/^#\/settings$/,'settings',async quiet=>{
   const bindRm=()=>$$('[data-rm]').forEach(b=>b.onclick=()=>b.closest('.scrow').remove());bindRm();
   $('#scAdd').onclick=()=>{$('#scList').insertAdjacentHTML('beforeend',rowSc('',''));bindRm()};
   const collect=()=>{const th={};THR.forEach(([k])=>th[k]=$('#t_'+k).value);const sc={};$$('.scrow').forEach(r=>{const k=$('.sk',r).value.trim(),v=$('.sv',r).value.trim();if(k||v)sc[k]=v});
-    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),escalate_to:lines('m_esc'),summary_to:lines('m_sum'),cc:lines('m_cc')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
+    return {thresholds:th,email:{mode:$('#m_mode').value,to:lines('m_to'),critical_to:lines('m_crit'),escalate_to:lines('m_esc'),summary_to:lines('m_sum'),cc:lines('m_cc')},sms:{mode:$('#s_mode').value,channel:$('#s_ch').value,from:$('#s_from').value,to:lines('s_to')},map:{avoid_red_sea:$('#mp_red').checked},scac_map:sc}};
   $('#saveSet').onclick=async()=>{try{await post('/api/settings',collect());toast('Settings saved','good')}catch(e){toast(e.message,'bad')}};
   $('#mTest').onclick=async()=>{try{await post('/api/settings',collect())}catch(e){return toast(e.message,'bad')}
     const mode=$('#m_mode').value,to=lines('m_to').join(', ')||'nobody';
     confirmBox('Send a test email?',mode==='smtp'?'A real test email will be sent to <b>'+esc(to)+'</b>.':'Dry-run mode: the email is saved to a folder on the server and nothing is sent.',async()=>{const r=await post('/api/testmail');toast(r.result,'good')},'Send test')};
+  $('#sTest').onclick=async()=>{try{await post('/api/settings',collect())}catch(e){return toast(e.message,'bad')}
+    const real=$('#s_mode').value==='twilio';
+    confirmBox('Send a test message?',real?'A real message will be sent to <b>'+esc(lines('s_to').join(', ')||'nobody')+'</b>.':'Dry-run mode: the text is saved to a folder on the server and nothing is sent.',async()=>{const r=await post('/api/sms/test');toast(r.result,'good')},'Send test')};
 });
 
 function dwellCards(dw){

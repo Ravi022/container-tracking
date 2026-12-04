@@ -168,6 +168,22 @@ def save_settings(cfg: Dict, data: Dict) -> None:
     mode = (data.get("email") or {}).get("mode")
     if mode and mode not in ("dry-run", "smtp"):
         raise ActionError("Email mode must be dry-run or smtp")
+    sms = None
+    if isinstance(data.get("sms"), dict):
+        from . import notify
+        d = data["sms"]
+        try:
+            sms = {"to": notify.clean_numbers(d.get("to") or [])}
+        except ValueError as e:
+            raise ActionError(str(e))
+        if d.get("mode") in ("dry-run", "twilio"):
+            sms["mode"] = d["mode"]
+        if d.get("channel") in ("sms", "whatsapp"):
+            sms["channel"] = d["channel"]
+        if "from" in d:
+            sms["from"] = re.sub(r"[\s()-]", "", d.get("from") or "")
+            if sms["from"] and not notify.PHONE.match(sms["from"]):
+                raise ActionError("The sending number must look like +14155238886")
     path = cfg.get("_path")
     if not path or os.path.basename(path) != "config.json":
         raise ActionError("No config.json to save to. Copy config.example.json to config.json first.")
@@ -177,6 +193,8 @@ def save_settings(cfg: Dict, data: Dict) -> None:
     disk.setdefault("email", {}).update(email)
     if mode:
         disk["email"]["mode"] = mode
+    if sms is not None:
+        disk.setdefault("sms", {}).update(sms)
     if "avoid_red_sea" in (data.get("map") or {}):
         disk.setdefault("map", {})["avoid_red_sea"] = bool(data["map"]["avoid_red_sea"])
     if isinstance(data.get("scac_map"), dict):
@@ -194,5 +212,6 @@ def save_settings(cfg: Dict, data: Dict) -> None:
     cfg.setdefault("thresholds", {}).update(th)
     cfg.setdefault("email", {}).update({k: disk["email"][k] for k in disk["email"]})
     cfg["map"] = disk.get("map", {})
+    cfg["sms"] = disk.get("sms", {})
     cfg["scac_map"] = disk.get("scac_map", {})
     cfg["_scac"] = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in cfg["scac_map"].items()}
