@@ -279,4 +279,11 @@ def build_map(conn, now: datetime, cfg: Optional[dict] = None) -> dict:
     ports = [dict(r) for r in conn.execute("SELECT * FROM ports")]
     routing = conn.execute("SELECT MAX(routing_enabled) FROM bookings").fetchone()[0]
     live = any(b["position"] and b["position"]["source"] == "ais" for b in out)
+    issues = {}
+    for a in conn.execute("SELECT booking_id, severity, title FROM alerts WHERE status IN ('new','sent') AND rule!='arrival'"
+                          " ORDER BY CASE severity WHEN 'crit' THEN 0 ELSE 1 END, created_at"):
+        i = issues.setdefault(a["booking_id"], {"crit": 0, "warn": 0, "top": a["title"]})
+        i["crit" if a["severity"] == "crit" else "warn"] += 1
+    for b in out:
+        b["issues"] = issues.get(b["id"])                # None when nothing is wrong
     return {"generated": iso(now), "bookings": out, "ports": ports, "live_vessel_positions": bool(routing) or live}

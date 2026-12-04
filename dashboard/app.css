@@ -341,3 +341,6 @@ details{border-radius:12px}
 .mapnote i.dash{width:20px;height:0;border-radius:0;border-top:3px dashed #7d8aa0}
 .mapchips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .mapchips .chip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+.shipmk svg.ship.sev-crit{filter:drop-shadow(0 0 0 #fff) drop-shadow(0 0 7px #e11d48) drop-shadow(0 0 3px #e11d48)}
+.shipmk svg.ship.sev-warn{filter:drop-shadow(0 0 6px #f59e0b)}
+.shipmk .shiplbl{}

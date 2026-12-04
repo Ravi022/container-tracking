@@ -211,9 +211,9 @@ const ST_LABEL={'At POL':'At loading port'};const stLabel=s=>ST_LABEL[s]||s;
 const STC={'Mid Sea':'#0ea5e9','Transshipment':'#f59e0b','At POD':'#10b981','Not started':'#94a3b8','Delivered':'#8b5cf6','By Rail':'#0ea5e9'};
 const stColor=b=>STC[b.status]||'#0ea5e9';
 const isDone=b=>b.status==='At POD'||b.status==='Delivered';
-function fleetIcon(h,col,label,est,n){
+function fleetIcon(h,col,label,est,n,sev){
   const nm=esc((label||'').length>20?label.slice(0,19)+'.':label||'');
-  return L.divIcon({className:'shipmk',iconSize:[30,30],iconAnchor:[15,15],html:`<svg class="ship${est?' est':''}" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg)"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${col}" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="shiplbl" style="border-color:${col}">${nm}${n>1?' <em>x'+n+'</em>':''}</span>`});
+  return L.divIcon({className:'shipmk',iconSize:[30,30],iconAnchor:[15,15],html:`<svg class="ship${est?' est':''}${sev?' sev-'+sev:''}" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg)"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${col}" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="shiplbl" style="border-color:${col}">${nm}${n>1?' <em>x'+n+'</em>':''}</span>`});
 }
 function drawFleet(m,bookings,{onOpen,fit,prev}){
   const all=[],ships={};let sel=null;
@@ -250,10 +250,10 @@ function drawFleet(m,bookings,{onOpen,fit,prev}){
   const tail=b=>`<br>ETA at destination (line) ${fd(b.eta)}`+(onOpen?`<br><a href="#/shipments/${b.id}">Open shipment</a>`:'');
   groups.forEach(g=>{
     const b=g.list[0],pos=g.pos,col=g.old?'#94a3b8':stColor(b);all.push([pos.lat,pos.lon]);
-    const body=g.list.map(x=>`<b>${esc(x.vessel||'Vessel')} ${esc(x.voyage||'')}</b> <span class="pill ${statusClass(x.status)}">${esc(stLabel(x.status))}</span><br>Shipment <span class="mono">${esc(x.booking_no)}</span> &middot; ${(x.containers||[]).length} containers<br>${esc(x.pol||'')} &rarr; ${esc(x.pod||'')}<br>`+
+    const body=g.list.map(x=>`<b>${esc(x.vessel||'Vessel')} ${esc(x.voyage||'')}</b> <span class="pill ${statusClass(x.status)}">${esc(stLabel(x.status))}</span><br>${x.issues?`<span class="tag ${x.issues.crit?'crit':'warn'}">${x.issues.crit+x.issues.warn} problem${x.issues.crit+x.issues.warn===1?'':'s'}</span> ${esc(x.issues.top)}<br>`:''}Shipment <span class="mono">${esc(x.booking_no)}</span> &middot; ${(x.containers||[]).length} containers<br>${esc(x.pol||'')} &rarr; ${esc(x.pod||'')}<br>`+
       (x.position?(g.real?shipFacts(x.position):(x.position.leg?esc(x.position.leg)+'<br>':'')+'<b style="color:#bd7300">Estimated position</b> (from sailing time and route)'+(x.position.progress!=null?'<br>'+Math.round(x.position.progress*100)+'% of this leg &middot; about '+num(x.position.nm_left)+' nm to go':''))
         :'<b style="color:#bd7300">Last heard '+ageTxt(x.vessel_live.age_h)+' ago</b><br>'+shipFacts(x.vessel_live))+tail(x)).join('<hr style="border:0;border-top:1px solid #e4e8f2;margin:8px 0">');
-    const mk=L.marker([pos.lat,pos.lon],{icon:fleetIcon(pos.heading!=null?pos.heading:pos.course,col,b.vessel||b.booking_no,!g.real,g.list.length),zIndexOffset:1000}).addTo(lay.ships).bindPopup(body,{maxWidth:300});
+    const mk=L.marker([pos.lat,pos.lon],{icon:fleetIcon(pos.heading!=null?pos.heading:pos.course,col,b.vessel||b.booking_no,!g.real,g.list.length,g.list.some(x=>x.issues&&x.issues.crit)?'crit':g.list.some(x=>x.issues)?'warn':''),zIndexOffset:1000}).addTo(lay.ships).bindPopup(body,{maxWidth:300});
     mk.on('add',()=>{if(mk._icon)mk._icon.dataset.ids=g.list.map(x=>x.id).join(',')});
     mk.on('click',()=>{sel=b.id;draw()});
     g.list.forEach(x=>ships[x.id]=mk);

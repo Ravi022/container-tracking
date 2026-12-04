@@ -44,8 +44,8 @@ page(/^#\/map$/,'map',async quiet=>{
   let m=null,flt='all';
   const stOf=b=>b.status||'Not started',kinds=[...new Set(mp.bookings.map(stOf))];
   const paint=keep=>{
-    const list=mp.bookings.filter(b=>flt==='all'||stOf(b)===flt);
-    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0ea5e9'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('');
+    const list=mp.bookings.filter(b=>flt==='all'||(flt==='problems'?!!b.issues:stOf(b)===flt));
+    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],['problems','Problems only ('+mp.bookings.filter(b=>b.issues).length+')','#e11d48'],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0ea5e9'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('');
     $$('#mchips [data-f]').forEach(c=>c.onclick=()=>{flt=c.dataset.f;paint(false)});
     $$('#mlist [data-b]').forEach(r=>r.style.display=list.some(b=>b.id==r.dataset.b)?'':'none');
     m=drawMap($('#bigmap'),list,{keep,key:'big'});
