@@ -7,7 +7,7 @@ function loadGlobeLib(){
   GLOBE_LIB=new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://unpkg.com/globe.gl@2.33.1/dist/globe.gl.min.js';s.onload=ok;s.onerror=()=>{GLOBE_LIB=null;bad(new Error('The 3D library could not load. This computer needs internet access.'))};document.head.appendChild(s)});
   return GLOBE_LIB;
 }
-const GLB={'At sea':'#38bdf8','Mid Sea':'#38bdf8','Transshipment':'#fbbf24','At POD':'#34d399','Not started':'#94a3b8','Delivered':'#a78bfa'};
+const GLB={'At sea':'#38bdf8','Mid Sea':'#38bdf8','Transshipment':'#a78bfa','At POD':'#4ade80','Not started':'#94a3b8','Delivered':'#2dd4bf'};
 const glbColor=b=>GLB[b.status]||'#38bdf8';
 const GLB_TEX='https://unpkg.com/three-globe@2.31.0/example/img/';
 
@@ -21,14 +21,14 @@ page(/^#\/globe$/,'globe',async quiet=>{
     <div class="glbwrap"><div class="glbside"><div class="glbchips" id="glbChips"></div><div id="glbList"></div></div>
       <div class="glbstage"><div id="glbEl"></div>
         <div class="glbtools"><button class="glbbtn" id="glbSpin" title="Turn automatic rotation on or off">Rotate: on</button><button class="glbbtn" id="glbReset">Reset view</button></div>
-        <div class="glblegend">${[['#38bdf8','At sea'],['#fbbf24','At transshipment port'],['#34d399','At destination'],['#94a3b8','Not started']].map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}<span><i class="ring"></i>Port</span></div>
+        <div class="glblegend">${[['#38bdf8','At sea'],['#a78bfa','At transshipment port'],['#4ade80','At destination'],['#94a3b8','Not started']].map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}<span><i class="ring"></i>Port</span></div>
         <div class="glbinfo" id="glbInfo" hidden></div><div class="glbmsg" id="glbMsg">Loading the globe...</div></div></div>`);
   try{await loadGlobeLib()}catch(e){$('#glbMsg').textContent=e.message;return}
   const el=$('#glbEl'),stage=el.parentElement;
   const dark=true;
   const g=Globe()(el).width(stage.clientWidth).height(Math.max(520,innerHeight-210))
     .globeImageUrl(GLB_TEX+'earth-blue-marble.jpg').bumpImageUrl(GLB_TEX+'earth-topology.png').backgroundImageUrl(GLB_TEX+'night-sky.png')
-    .atmosphereColor('#7aa7ff').atmosphereAltitude(.22).showAtmosphere(true);
+    .atmosphereColor('#5eead4').atmosphereAltitude(.22).showAtmosphere(true);
   g.controls().autoRotate=true;g.controls().autoRotateSpeed=.45;g.controls().enableDamping=true;
   g.pointOfView({lat:22,lng:70,altitude:2.4});
   $('#glbMsg').hidden=true;

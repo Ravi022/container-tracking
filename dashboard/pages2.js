@@ -45,7 +45,7 @@ page(/^#\/map$/,'map',async quiet=>{
   const stOf=b=>b.status||'Not started',kinds=[...new Set(mp.bookings.map(stOf))];
   const paint=keep=>{
     const list=mp.bookings.filter(b=>flt==='all'||(flt==='crit'?!!(b.issues&&b.issues.crit):flt==='warn'?!!(b.issues&&!b.issues.crit):stOf(b)===flt));
-    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],['crit','Critical ('+mp.bookings.filter(b=>b.issues&&b.issues.crit).length+')','#e11d48'],['warn','Warnings only ('+mp.bookings.filter(b=>b.issues&&!b.issues.crit).length+')','#f59e0b'],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0ea5e9'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('');
+    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],['crit','Critical ('+mp.bookings.filter(b=>b.issues&&b.issues.crit).length+')','#d92d20'],['warn','Warnings only ('+mp.bookings.filter(b=>b.issues&&!b.issues.crit).length+')','#b85f06'],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0284c7'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('');
     $$('#mchips [data-f]').forEach(c=>c.onclick=()=>{flt=c.dataset.f;paint(false)});
     $$('#mlist [data-b]').forEach(r=>r.style.display=list.some(b=>b.id==r.dataset.b)?'':'none');
     m=drawMap($('#bigmap'),list,{keep,key:'big'});

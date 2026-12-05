@@ -76,10 +76,10 @@ function bindReplay(d){
   const m=drawMap(el,[],{fit:false,key:'replay'});if(!m)return;
   const ll=pts.map(p=>[p.lat,p.lon]);
   L.polyline(ll,{color:'#9fb0c8',weight:3,dashArray:'4 6'}).addTo(m);m.fitBounds(ll,{padding:[30,30],maxZoom:7});
-  const done=L.polyline([ll[0]],{color:'#0e8f6a',weight:4}).addTo(m);
-  const mk=L.marker(ll[0],{icon:shipIcon(pts[0].heading||pts[0].course,'#0e8f6a')}).addTo(m);
+  const done=L.polyline([ll[0]],{color:'#0b6b5d',weight:4}).addTo(m);
+  const mk=L.marker(ll[0],{icon:shipIcon(pts[0].heading||pts[0].course,'#0b6b5d')}).addTo(m);
   const sl=$('#rpSlide'),btn=$('#rpPlay');sl.max=pts.length-1;
-  const show=i=>{const p=pts[i];done.setLatLngs(ll.slice(0,i+1));mk.setLatLng(ll[i]);mk.setIcon(shipIcon(p.heading||p.course,'#0e8f6a'));sl.value=i;
+  const show=i=>{const p=pts[i];done.setLatLngs(ll.slice(0,i+1));mk.setLatLng(ll[i]);mk.setIcon(shipIcon(p.heading||p.course,'#0b6b5d'));sl.value=i;
     $('#rpInfo').textContent=fdt(p.ts)+(p.speed_knots!=null?' \u00b7 '+p.speed_knots+' kn':'')+' \u00b7 '+(p.src==='SAT'?'satellite':'terrestrial')+' ('+(i+1)+' of '+pts.length+')'};
   let timer=null;const stop=()=>{clearInterval(timer);timer=null;btn.textContent='Play'};
   btn.onclick=()=>{if(timer){stop();return}

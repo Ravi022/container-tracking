@@ -20,7 +20,7 @@ const evLabel=e=>e.type==='OTHER'&&e.detail?human(e.detail):(LABEL[e.type]||e.ty
 const CSTATUS={on_ship:'On vessel',new:'Booked',empty_out:'Empty collected',full_in:'Gate-in at port',discharged:'Discharged',available:'Available',picked_up:'Picked up',at_terminal:'At terminal',delivered:'Delivered',on_rail:'On rail',in_transit:'In transit'};
 const FIELD={equipment_height:'container height',equipment_length:'container length',equipment_type:'container type',final_destination_full_out_at:'final destination gate-out',pod_arrived_at:'arrival at port',pod_discharged_at:'discharge at port',pod_full_out_at:'gate-out at port',weight_in_lbs:'weight',seal_number:'seal number',ssl_lfd:'line last free day',empty_terminated_at:'empty return'};
 const fname=k=>FIELD[k]||String(k).replace(/_/g,' ');
-function statusClass(s){return s==='Delivered'||s==='At POD'?'ok':s==='Transshipment'?'warn':s==='Mid Sea'||s==='By Rail'?'acc':''}
+function statusClass(s){return s==='Delivered'||s==='At POD'?'ok':s==='Transshipment'?'hub':s==='Mid Sea'||s==='By Rail'?'sea':'idle'}
 function health(b){return b.worst===2?'crit':b.worst===1?'warn':'ok'}
 function slip(b){return days(b.eta_pod,b.eta_pod_original)}
 function slipTag(b){const d=slip(b);if(d==null)return'';return d>=5?`<span class="tag crit">+${d}d vs first ETA</span>`:d>=2?`<span class="tag warn">+${d}d vs first ETA</span>`:d<=-1?`<span class="tag ok">${d}d early</span>`:'<span class="tag ok">On plan</span>'}
@@ -68,7 +68,7 @@ const srcName=x=>x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':'AIS';
 const ageClass=h=>h==null?'':h<12?'ok':h<48?'warn':'crit';
 function shipFacts(p){
   const r=[];
-  r.push(`<b style="color:#14885a">${srcName(p.src)}</b> &middot; ${ageTxt(p.age_h)} old (${fdt(p.as_of)})`);
+  r.push(`<b style="color:#15803d">${srcName(p.src)}</b> &middot; ${ageTxt(p.age_h)} old (${fdt(p.as_of)})`);
   const mv=[];if(p.speed!=null)mv.push(p.speed+' kn');if(p.heading!=null)mv.push('heading '+Math.round(p.heading)+'&deg;');else if(p.course!=null)mv.push('course '+Math.round(p.course)+'&deg;');
   if(mv.length)r.push(mv.join(' &middot; '));
   if(p.navstat_name)r.push(esc(p.navstat_name)+(p.zone?' &middot; '+esc(p.zone):'')+(p.eca?' &middot; emission control area':''));
@@ -81,7 +81,7 @@ function shipFacts(p){
 
 /* ---------- map (used by the overview, the map page and the shipment page) ---------- */
 const MAPS={};
-function shipIcon(h,fill,op){return L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:`<svg class="ship" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg);opacity:${op||1}"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${fill||'#cc2d43'}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`})}
+function shipIcon(h,fill,op){return L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:`<svg class="ship" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg);opacity:${op||1}"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${fill||'#d92d20'}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`})}
 function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
   if(typeof L==='undefined'){el.innerHTML='<div class="empty">The map library could not load. This computer needs internet access for the map.</div>';return null}
   key=key||el.id;let prev=null;
@@ -92,15 +92,15 @@ function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
   const all=[],ships={};
   bookings.forEach(b=>{
     if(!b)return;
-    if(b.route&&b.route.length){L.polyline(b.route,{color:'#7d8aa0',weight:3,dashArray:'7 7',opacity:.9}).addTo(m);b.route.forEach(p=>all.push(p))}
+    if(b.route&&b.route.length){L.polyline(b.route,{color:'#6b7079',weight:3,dashArray:'7 7',opacity:.9}).addTo(m);b.route.forEach(p=>all.push(p))}
     const real=b.trail&&b.trail.length>1;
-    if(!real&&b.route_done&&b.route_done.length>1)L.polyline(b.route_done,{color:'#1f4fd8',weight:4}).addTo(m);
-    if(real){L.polyline(b.trail.map(t=>[t[0],t[1]]),{color:'#0e8f6a',weight:4,opacity:.9}).addTo(m);
-      b.trail.forEach(t=>{all.push([t[0],t[1]]);L.circleMarker([t[0],t[1]],{radius:4,color:'#fff',weight:1.5,fillColor:t[3]==='SAT'?'#7a3fd1':'#0e8f6a',fillOpacity:1}).addTo(m)
+    if(!real&&b.route_done&&b.route_done.length>1)L.polyline(b.route_done,{color:'#0284c7',weight:4}).addTo(m);
+    if(real){L.polyline(b.trail.map(t=>[t[0],t[1]]),{color:'#0b6b5d',weight:4,opacity:.9}).addTo(m);
+      b.trail.forEach(t=>{all.push([t[0],t[1]]);L.circleMarker([t[0],t[1]],{radius:4,color:'#fff',weight:1.5,fillColor:t[3]==='SAT'?'#7c3aed':'#0b6b5d',fillOpacity:1}).addTo(m)
         .bindTooltip(srcName(t[3])+' &middot; '+fdt(t[2])+(t[4]!=null?' &middot; '+t[4]+' kn':''))})}
     (b.stops||[]).forEach((st,i)=>{
       const last=i===b.stops.length-1,role=i===0?'Port of loading':last?'Destination port':'Transshipment port';
-      L.circleMarker([st.lat,st.lon],{radius:last?9:7,color:'#1f4fd8',weight:3,fillColor:st.planned?'#fff':'#1f4fd8',fillOpacity:1}).addTo(m)
+      L.circleMarker([st.lat,st.lon],{radius:last?9:7,color:'#0b6b5d',weight:3,fillColor:st.planned?'#fff':'#0b6b5d',fillOpacity:1}).addTo(m)
         .bindTooltip(st.name,{permanent:bookings.length<4,direction:'top',offset:[0,-6]})
         .bindPopup(`<b>${esc(st.name)}</b><br>${role}<br>${st.planned?'Expected ':'Reached '}${fdt(st.first)}`);
     });
@@ -109,7 +109,7 @@ function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
     const tail=`<br>ETA at destination (line) ${fd(b.eta)}`+(onOpen?`<br><a href="#/shipments/${b.id}">Open shipment</a>`:'');
     if(p){
       all.push([p.lat,p.lon]);
-      ships[b.id]=L.marker([p.lat,p.lon],{icon:shipIcon(p.heading!=null?p.heading:p.course,p.source==='ais'?'#0e8f6a':'#cc2d43'),zIndexOffset:1000}).addTo(m).bindPopup(
+      ships[b.id]=L.marker([p.lat,p.lon],{icon:shipIcon(p.heading!=null?p.heading:p.course,p.source==='ais'?'#0b6b5d':'#d92d20'),zIndexOffset:1000}).addTo(m).bindPopup(
         head+(p.source==='ais'?shipFacts(p):(p.leg?esc(p.leg)+'<br>':'')+'<b style="color:#bd7300">Estimated position</b> (from sailing time and route)'+
         (p.progress!=null?'<br>'+Math.round(p.progress*100)+'% of this leg &middot; about '+num(p.nm_left)+' nm to go':''))+tail);
     }else if(vl){
@@ -123,7 +123,7 @@ function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
   m.ships=ships;
   return m;
 }
-const mapLegend=(est)=>`<span><i style="background:#0ea5e9"></i>At sea</span><span><i style="background:#f59e0b"></i>At transshipment port</span><span><i style="background:#10b981"></i>At destination</span><span><i style="background:#94a3b8"></i>Not started</span><span><i class="dash"></i>Planned route</span><span><i style="border-top:3px solid #0ea5e9"></i>Sailed so far</span><span><b class="dot" style="background:#fff"></b>Destination port</span>`+(est?'<span class="badge">A dashed ring around a ship means its position is estimated, not a real AIS fix.</span>':'<span class="badge ok">All positions are real AIS fixes</span>');
+const mapLegend=(est)=>`<span><i style="background:#0284c7"></i>At sea</span><span><i style="background:#7c3aed"></i>At transshipment port</span><span><i style="background:#16a34a"></i>At destination</span><span><i style="background:#8a94a6"></i>Not started</span><span><i class="dash"></i>Planned route</span><span><i style="border-top:3px solid #0284c7;width:20px;height:0;border-radius:0"></i>Sailed so far</span><span><b class="dot" style="background:#fff"></b>Destination port</span>`+(est?'<span class="badge">A dashed ring around a ship means its position is estimated, not a real AIS fix.</span>':'<span class="badge ok">All positions are real AIS fixes</span>');
 
 /* ---------- router ---------- */
 const PAGES=[];           // [regex, handler, navKey]
@@ -208,7 +208,7 @@ const ST_LABEL={'At POL':'At loading port'};const stLabel=s=>ST_LABEL[s]||s;
 
 
 /* ---------- fleet map: many shipments, one clear picture ---------- */
-const STC={'Mid Sea':'#0ea5e9','Transshipment':'#f59e0b','At POD':'#10b981','Not started':'#94a3b8','Delivered':'#8b5cf6','By Rail':'#0ea5e9'};
+const STC={'Mid Sea':'#0284c7','Transshipment':'#7c3aed','At POD':'#16a34a','Not started':'#8a94a6','Delivered':'#0b6b5d','By Rail':'#0284c7'};
 const stColor=b=>STC[b.status]||'#0ea5e9';
 const isDone=b=>b.status==='At POD'||b.status==='Delivered';
 function fleetIcon(h,col,label,est,n,sev){
@@ -237,7 +237,7 @@ function drawFleet(m,bookings,{onOpen,fit,prev}){
     if(i===a.length-1)r.dest=true;if(!st.planned)r.reached=true;r.n++;ports.set(st.name,r);all.push([st.lat,st.lon]);
   }));
   ports.forEach(r=>{
-    L.circleMarker([r.lat,r.lon],{radius:r.dest?7:4,color:r.dest?'#0e1530':'#64708a',weight:r.dest?2.5:1.5,fillColor:r.dest?'#fff':'#cbd5e1',fillOpacity:1}).addTo(lay.ports)
+    L.circleMarker([r.lat,r.lon],{radius:r.dest?7:4,color:r.dest?'#15181c':'#6b7079',weight:r.dest?2.5:1.5,fillColor:r.dest?'#fff':'#cbd5e1',fillOpacity:1}).addTo(lay.ports)
       .bindTooltip(r.name,{permanent:true,direction:'top',offset:[0,-6],className:'portlbl'}).bindPopup(`<b>${esc(r.name)}</b><br>${r.dest?'Destination port':'Port on a route'}<br>${r.n} shipment${r.n===1?'':'s'} use it`);
   });
   // ships: shipments on the same vessel at the same place become one marker
