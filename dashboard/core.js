@@ -17,7 +17,7 @@ const LABEL={PLANT_GATE_IN:'Gate-in at plant',PLANT_DISPATCH:'Dispatched from pl
   DEPARTED_TS:'Departed transshipment port',ARRIVED_POD:'Arrival at destination',DISCHARGED_POD:'Discharged at destination',GATE_OUT_POD:'Gate-out at destination',ROLLED:'Rolled to a later vessel',
   EMPTY_IN:'Empty container returned',VESSEL_BERTHED:'Vessel berthed',RAIL_LOADED:'Loaded on rail',RAIL_ARRIVED:'Rail arrived',RAIL_UNLOADED:'Unloaded from rail',ARRIVED_INLAND:'Arrived at inland destination',OTHER:'Other event'};
 const evLabel=e=>e.type==='OTHER'&&e.detail?human(e.detail):(LABEL[e.type]||e.type);
-const CSTATUS={on_ship:'On vessel',new:'Booked',empty_out:'Empty collected',full_in:'Gate-in at port',discharged:'Discharged',available:'Available',picked_up:'Picked up',at_terminal:'At terminal',delivered:'Delivered',on_rail:'On rail',in_transit:'In transit'};
+const CSTATUS={on_ship:'On vessel',new:'Booked',empty_out:'Empty collected',full_in:'Gate-in at port',discharged:'Discharged',available:'Available',picked_up:'Picked up',at_terminal:'At terminal',delivered:'Delivered',on_rail:'On rail',in_transit:'In transit',IN_TRANSIT:'In transit'};
 const FIELD={equipment_height:'container height',equipment_length:'container length',equipment_type:'container type',final_destination_full_out_at:'final destination gate-out',pod_arrived_at:'arrival at port',pod_discharged_at:'discharge at port',pod_full_out_at:'gate-out at port',weight_in_lbs:'weight',seal_number:'seal number',ssl_lfd:'line last free day',empty_terminated_at:'empty return'};
 const fname=k=>FIELD[k]||String(k).replace(/_/g,' ');
 function statusClass(s){return s==='Delivered'||s==='At POD'?'ok':s==='Transshipment'?'hub':s==='Mid Sea'||s==='By Rail'?'sea':'idle'}
@@ -204,7 +204,7 @@ function etaPanel(ep){
 }
 
 /* wording shown to people; the stored status stays 'At POL' */
-const ST_LABEL={'At POL':'At loading port'};const stLabel=s=>ST_LABEL[s]||s;
+const ST_LABEL={'At POL':'At loading port','IN_TRANSIT':'In transit'};const stLabel=s=>ST_LABEL[s]||s;
 
 
 /* ---------- fleet map: many shipments, one clear picture ---------- */
