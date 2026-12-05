@@ -1042,6 +1042,39 @@ class TransshipmentReportTests(unittest.TestCase):
         self.assertIn("Check data", html)
 
 
+class CeoReportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.conn = connect(os.path.join(self.tmp, "t.db"))
+        self.now = datetime(2026, 12, 5, 9, 0)
+        self.conn.execute("INSERT INTO bookings(booking_no, liner, pol, pod, hub, status, n_containers, vessel, voyage, etd_pol, eta_pod, eta_pod_original, closed)"
+                          " VALUES ('B1','MAERSK','Kolkata','Gdansk','Colombo','Mid Sea',3,'SHIP','1W','2026-11-01 00:00:00','2026-12-12 00:00:00','2026-12-08 00:00:00',0)")
+        self.conn.execute("INSERT INTO bookings(booking_no, closed) VALUES ('OLD',1)")
+        for i, ct in enumerate(("45G1", "45G1", "22GP"), 1):
+            self.conn.execute("INSERT INTO containers(booking_id, container_no, ctype) VALUES (1,?,?)", ("C%d" % i, ct))
+        self.conn.execute("INSERT INTO events(booking_id, container_no, source, type, location, ts, planned) VALUES (1,'C1','x','GATE_IN_POL','Kolkata','2026-10-28 08:00:00',0)")
+        self.conn.commit()
+
+    def test_row_has_the_requested_columns(self):
+        from tracker import report
+        rep = report.build(self.conn, self.now)
+        self.assertEqual([c["label"] for c in rep["columns"]][:13], ["Sl No", "Booking Number", "Shipping Line", "POL", "POD", "No. of Containers", "Type of Containers",
+                         "Routing", "Vessel / Voyage", "ETA @ POL", "ETD @ POL", "ETA @ POD", "Transit Time"])
+        self.assertEqual(len(rep["rows"]), 1)                      # closed shipments are left out
+        r = rep["rows"][0]
+        self.assertEqual((r["containers"], r["types"], r["routing"], r["vessel"]), (3, "2 x 45G1, 1 x 22GP", "Kolkata > Colombo > Gdansk", "SHIP 1W"))
+        self.assertEqual((r["eta_pol"], r["transit"], r["delay"]), ("28 Oct 26", "41 days", "+4 days"))
+
+    def test_pdf_and_xlsx_are_produced_and_attached(self):
+        from tracker import report
+        rep = report.build(self.conn, self.now)
+        self.assertTrue(report.to_pdf(rep).startswith(b"%PDF-1.4"))
+        self.assertTrue(report.xlsx_bytes(rep).startswith(b"PK"))
+        cfg = {"email": {"mode": "dry-run", "from": "a@b.c", "to": ["x@y.z"]}}
+        alerts.send_email(cfg, "s", "t", "<p>h</p>", root=self.tmp, attachments=[report.attachment(self.conn, self.now)])
+        self.assertTrue(any(f.endswith(".pdf") for f in os.listdir(os.path.join(self.tmp, "data", "outbox"))))
+
+
 class TimeToCargoTests(unittest.TestCase):
     FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ttc_demo.json")
 

@@ -322,3 +322,11 @@ td.empty::before{display:none}
 .card>h3 .r .btn{font-size:12.5px}
 td.route{font-weight:500;color:var(--ink);min-width:150px}
 td.route em{font-style:normal;color:var(--brand);margin:0 6px;font-weight:700}
+table.rep{font-size:12.5px}table.rep td,table.rep th{padding:10px 12px}table.rep th.extra{background:var(--brand-bg);color:var(--brand-ink)}
+table.rep tr.rowcrit{background:var(--crit-bg)}table.rep tr.rowwarn{background:var(--warn-bg)}table.rep tr.rowcrit:hover,table.rep tr.rowwarn:hover{filter:brightness(.97)}
+table.rep td.route{min-width:190px}
+table.rep td{white-space:nowrap;vertical-align:middle}
+table.rep td:nth-child(8),table.rep td:nth-child(17){white-space:normal;min-width:260px}
+table.rep td:nth-child(9),table.rep td:nth-child(16){white-space:normal;min-width:170px}
+table.rep td:nth-child(5),table.rep td:nth-child(7){white-space:normal;min-width:130px}
+table.rep th{white-space:nowrap}

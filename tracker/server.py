@@ -243,6 +243,16 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
             if path == "/api/vessels/ids":
                 from . import vesselids
                 return self._json(vesselids.save(conn, cfg, d.get("name", ""), d.get("imo", ""), d.get("mmsi", ""), verify=not d.get("skip_check")))
+            if path == "/api/report/send":
+                from . import insights, report
+                em = cfg.get("email") or {}
+                to = em.get("summary_to") or em.get("to") or []
+                if not to:
+                    raise actions.ActionError("No email address is set. Add the summary address in Settings.")
+                now = datetime.now()
+                subj, text, html = insights.summary_email(conn, now)
+                return self._json({"result": alerts.send_email(cfg, "Container report " + now.strftime("%d %b %Y"), text, html, root=root, to_override=to,
+                                                               attachments=[report.attachment(conn, now)])})
             if path == "/api/ceo-summary/send":
                 from . import insights
                 subj, text, html = insights.summary_email(conn, datetime.now())
@@ -401,6 +411,16 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(dwell.compute(conn, datetime.now(), cfg.get("thresholds")))
             if path == "/api/analytics":
                 return self._json(analytics.compute(conn, datetime.now()))
+            if path in ("/api/report", "/api/report.pdf", "/api/report.xlsx"):
+                from . import report
+                rep = report.build(conn, datetime.now())
+                if path == "/api/report":
+                    return self._json(rep)
+                stamp = datetime.now().strftime("%Y%m%d")
+                if path == "/api/report.pdf":
+                    return self._send(report.to_pdf(rep), 200, "application/pdf", {"Content-Disposition": 'inline; filename="container-report-%s.pdf"' % stamp})
+                return self._send(report.xlsx_bytes(rep), 200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                  {"Content-Disposition": 'attachment; filename="container-report-%s.xlsx"' % stamp})
             if path == "/api/ceo-summary":
                 from . import insights
                 return self._json(insights.summary(conn, datetime.now(), cfg.get("thresholds")))

@@ -123,7 +123,7 @@ def compose_digest(conn, now: datetime):
     return subject, text, html
 
 
-def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = False, root: str = ".", to_override=None) -> str:
+def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = False, root: str = ".", to_override=None, attachments=None) -> str:
     """mode 'dry-run' writes the email to data/outbox; mode 'smtp' really sends it."""
     em = cfg.get("email", {})
     login = os.environ.get(em.get("username_env", "SMTP_USER"), "")
@@ -136,6 +136,9 @@ def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = F
         msg["Cc"] = ", ".join(em["cc"])
     msg.set_content(text)
     msg.add_alternative(html, subtype="html")
+    for name, data, mime in (attachments or []):
+        maintype, subtype = mime.split("/", 1)
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
     if em.get("mode", "dry-run") != "smtp":
         out = os.path.join(root, "data", "outbox")
         os.makedirs(out, exist_ok=True)
@@ -143,6 +146,9 @@ def send_email(cfg: Dict, subject: str, text: str, html: str, critical: bool = F
         path = os.path.join(out, name)
         with open(path, "w", encoding="utf-8") as f:
             f.write("<!-- To: %s | Subject: %s -->\n%s" % (", ".join(to), subject, html))
+        for aname, adata, _m in (attachments or []):
+            with open(os.path.join(out, name.rsplit(".", 1)[0] + "-" + aname), "wb") as f:
+                f.write(adata)
         return "saved to " + path
     user = os.environ.get(em.get("username_env", "SMTP_USER"), "")
     pw = os.environ.get(em.get("password_env", "SMTP_PASSWORD"), "")
