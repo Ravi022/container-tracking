@@ -332,3 +332,4 @@ table.rep td:nth-child(5),table.rep td:nth-child(7){white-space:normal;min-width
 table.rep th{white-space:nowrap}
 .brand{margin:4px 12px 14px;padding:0 0 16px;border-bottom:1px solid rgba(255,255,255,.08);justify-content:flex-start}
 .brand b{font:800 18px/1.2 var(--display);letter-spacing:-.01em;color:#fff}
+.toplogo{height:42px;width:auto;display:block;border-radius:6px;margin-right:6px;flex:none;background:#fff}
