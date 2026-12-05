@@ -44,16 +44,16 @@ page(/^#\/?$/,'overview',async quiet=>{
   const noShip=open.filter(b=>b.ship_missing);
   setView(`<h2 class="pg">Overview</h2><p class="pgsub">Every open shipment at a glance.</p>
     ${noShip.length?`<a href="#/vessels" class="card" style="display:block;text-decoration:none;color:inherit;border-color:var(--warn);margin-bottom:12px"><div class="pad"><span class="tag warn">Action needed</span> <b>${new Set(noShip.map(b=>b.vessel)).size} ship(s) cannot be tracked yet</b> <span class="muted">(${noShip.length} shipment${noShip.length>1?'s':''}). Add their IMO and MMSI on the Vessels page.</span></div></a>`:''}
-    <div class="tiles">${t('Open shipments',open.length,total+' containers in total','var(--brand)','#/shipments','box')+
-      t('At sea',sN('Mid Sea'),'Containers on a ship now','var(--sea)','#/shipments','ship')+
-      t('At transshipment port',sN('Transshipment'),'Waiting for the next ship','var(--hub)','#/summary','hub')+
-      t('At destination',sN('At POD')+sN('Delivered'),'Arrived or delivered','var(--ok)','#/shipments','pin')+
+    <div class="tiles">${t('Open shipments',open.length,total+' containers in total','var(--brand)','#/shipments?status=all','box')+
+      t('At sea',sN('Mid Sea'),'Containers on a ship now','var(--sea)','#/shipments?status=Mid%20Sea','ship')+
+      t('At transshipment port',sN('Transshipment'),'Waiting for the next ship','var(--hub)','#/shipments?status=Transshipment','hub')+
+      t('At destination',sN('At POD')+sN('Delivered'),'Arrived or delivered','var(--ok)','#/shipments?status=At%20POD,Delivered','pin')+
       t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts','bell')}</div>
-    <div class="card"><h3>Where your ${total} containers are<span class="r"><a href="#/shipments">All shipments</a></span></h3><div class="pad"><div class="pipe">${stats.map(([k,n,l])=>`<i title="${esc(l)}: ${n}" style="flex:${n};--k:${PK[k]||'var(--idle)'}"></i>`).join('')}</div><div class="pipekey">${stats.map(([k,n,l])=>`<span><i style="--k:${PK[k]||'var(--idle)'}"></i>${esc(l)} <b>${n}</b> <span class="muted">${Math.round(100*n/(total||1))}%</span></span>`).join('')}</div></div></div>
+    <div class="card"><h3>Where your ${total} containers are<span class="r"><a href="#/shipments?status=all">All shipments</a></span></h3><div class="pad"><div class="pipe">${stats.map(([k,n,l])=>`<i title="${esc(l)}: ${n}" style="flex:${n};--k:${PK[k]||'var(--idle)'}"></i>`).join('')}</div><div class="pipekey">${stats.map(([k,n,l])=>`<span><i style="--k:${PK[k]||'var(--idle)'}"></i>${esc(l)} <b>${n}</b> <span class="muted">${Math.round(100*n/(total||1))}%</span></span>`).join('')}</div></div></div>
     <div class="card"><h3>Live map<span class="r"><a href="#/map">Open full map</a></span></h3><div class="mapbox" id="ovmap"></div><div class="mapnote">${mapLegend(mp.bookings.some(b=>b.position&&b.position.source==='estimated'))}</div></div>
     <div class="grid2">
       <div class="card"><h3>Needs attention<span class="r"><a href="#/alerts">All alerts</a></span></h3><div class="pad">${need.length?need.slice(0,6).map(a=>alertCard(a,null,true)).join(''):'<div class="empty">Nothing needs attention. Everything tracked is on plan.</div>'}</div></div>
-      <div class="card"><h3>Arriving next<span class="r"><a href="#/shipments">All shipments</a></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>ETA</th><th>In</th></tr></thead><tbody>
+      <div class="card"><h3>Arriving next<span class="r"><a href="#/shipments?status=all">All shipments</a></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>ETA</th><th>In</th></tr></thead><tbody>
         ${soon.map(b=>{const d=daysTo(b.eta_pod);return `<tr class="click" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${esc(b.liner||'')}</span></td>${routeCell(b.pol,b.pod)}<td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td><td>${d==null?'':d<0?'<span class="tag crit">'+(-d)+'d late</span>':d+' days'}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">No shipments yet. <a href="#/add">Add one</a></td></tr>'}</tbody></table></div></div>
     </div>
 `);
@@ -66,12 +66,12 @@ page(/^#\/?$/,'overview',async quiet=>{
 const SH={sort:'eta_pod',dir:1,status:'all',line:'all',closed:false,q:''};
 page(/^#\/shipments$/,'shipments',async quiet=>{
   const [bk,cn]=await Promise.all([api('/api/bookings'),api('/api/containers')]);
-  if(Q.q!==undefined&&!quiet){SH.q=Q.q}
+  if(!quiet){if(Q.q!==undefined)SH.q=Q.q;if(Q.status)SH.status=Q.status}
   const boxes={};cn.forEach(c=>{boxes[c.booking_id]=(boxes[c.booking_id]||'')+' '+c.container_no});
   const statuses=[...new Set(bk.map(b=>b.status||'Not started'))],lines=[...new Set(bk.map(b=>b.liner).filter(Boolean))];
   const draw=()=>{
     const q=SH.q.toLowerCase();
-    let rows=bk.filter(b=>(SH.closed||!b.closed)&&(SH.status==='all'||(b.status||'Not started')===SH.status)&&(SH.line==='all'||b.liner===SH.line)&&
+    let rows=bk.filter(b=>(SH.closed||!b.closed)&&(SH.status==='all'||SH.status.split(',').includes(b.status||'Not started'))&&(SH.line==='all'||b.liner===SH.line)&&
       (!q||[b.booking_no,b.bl_no,b.liner,b.pod,b.pol,b.vessel,b.hub,boxes[b.id]].join(' ').toLowerCase().includes(q)));
     const k=SH.sort,val=b=>k==='slip'?slip(b):k==='alerts'?b.open_alerts:b[k];
     rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
@@ -94,7 +94,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
       <select id="shline" aria-label="Shipping line"><option value="all">All lines</option>${lines.map(l=>`<option ${SH.line===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
       <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="shclosed" ${SH.closed?'checked':''}> Show stopped</label>
       <span class="grow"></span><a class="btn" href="/api/export/shipments.csv">Export CSV</a><a class="btn pri" href="#/add">Add shipment</a></div>
-    <div class="bar">${['all',...statuses].map(s=>`<button class="chip ${SH.status===s?'on':''}" data-st="${esc(s)}">${s==='all'?'All':esc(stLabel(s))}</button>`).join('')}</div>
+    <div class="bar">${['all',...statuses].map(s=>`<button class="chip ${SH.status.split(',').includes(s)?'on':''}" data-st="${esc(s)}">${s==='all'?'All':esc(stLabel(s))}</button>`).join('')}</div>
     <div class="card"><div class="wrap"><table><thead id="shhead"></thead><tbody id="shbody"></tbody></table></div></div>`);
   $('#shq').oninput=e=>{SH.q=e.target.value;draw()};
   $('#shline').onchange=e=>{SH.line=e.target.value;draw()};
