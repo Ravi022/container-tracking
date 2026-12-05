@@ -9,9 +9,9 @@ function ackDialog(a,after){
 }
 function alertCard(a,after,showShipment){
   const acked=!!a.ack_at;
-  return `<div class="issue ${a.severity} ${acked?'acked':''}"><div class="body"><b>${esc(a.title)}</b>
+  return `<div class="issue ${a.severity} ${acked?'acked':''}"><div class="body"><span class="sev">${a.severity==='crit'?'Critical':a.severity==='warn'?'Warning':'Info'}</span><b>${esc(a.title)}</b>
     ${showShipment?`<span class="sub"><a href="#/shipments/${a.booking_id}">${esc(a.booking_no)}</a> &middot; ${esc(a.pod||'')} &middot; ${esc(a.liner||'')}</span>`:''}
-    <span>${esc(a.detail||'')}</span><br><span>Next step: ${esc(a.action||'')}</span>
+    <span class="dt">${esc(a.detail||'')}</span>${a.action?`<span class="next"><i>Next step</i> ${esc(a.action)}</span>`:''}
     ${a.exposure?`<br><b style="color:var(--crit)">Penalty exposure ${num(a.exposure)}</b>`:''}
     ${acked?`<span class="sub">Acknowledged by ${esc(a.ack_by||'someone')} ${ago(a.ack_at)}${a.ack_note?': '+esc(a.ack_note):''}</span>`:''}
     ${a.status==='resolved'?`<span class="sub">Resolved ${fdt(a.resolved_at)}</span>`:''}</div>
@@ -119,13 +119,13 @@ page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
   const d=await api('/api/bookings/'+id),b=d.booking,m=d.map;
   const open=d.alerts.filter(a=>a.status!=='resolved'&&!a.ack_at);
   const reload=()=>route(true);
-  const head=`<div class="bar" style="margin-bottom:4px"><a href="#/shipments">&larr; Shipments</a></div>
+  const head=`<div class="bar" style="margin-bottom:6px"><a href="#/shipments">&larr; All shipments</a></div>
     <div class="bar"><h2 class="pg mono" style="font-family:var(--display);margin:0">${esc(b.booking_no)}</h2>
       <span class="pill ${b.closed?'':statusClass(b.status)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${slipTag(b)}<span class="grow"></span>
       ${d.line&&d.line.tracking_url?`<a class="btn" href="${esc(d.line.tracking_url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(d.line.name||'line')} site</a>`:''}
       <button class="btn" id="bSync">Refresh this shipment</button><button class="btn" id="bShare">Share</button><button class="btn" id="bEdit">Edit</button>
       <button class="btn" id="bTrack">${b.closed?'Resume tracking':'Stop tracking'}</button><button class="btn bad" id="bDel">Delete</button></div>
-    <div class="subrow"><p class="pgsub">${esc(b.pol||'Origin not known yet')} &rarr; ${esc(b.pod||'Destination not known yet')} &middot; ${esc(b.liner||'')} &middot; ${Math.max(d.containers.length,b.n_containers||0)||1} containers</p>${etaPanel(d.eta_panel)}</div>
+    <div class="subrow"><div class="routebar"><span><i>From</i>${esc(b.pol||'Not known yet')}</span><em>&rarr;</em><span><i>To</i>${esc(b.pod||'Not known yet')}</span><span><i>Line</i>${esc(b.liner||'-')}</span><span><i>Containers</i>${Math.max(d.containers.length,b.n_containers||0)||1}</span></div>${etaPanel(d.eta_panel)}</div>
     <div class="tabs">${TABS.map(([k,l])=>`<a href="#/shipments/${id}/${k}" class="${tab===k?'on':''}">${l}${k==='alerts'&&open.length?` (${open.length})`:''}</a>`).join('')}</div>`;
   let body='';
   if(tab==='overview')body=detOverview(d,open);

@@ -303,3 +303,20 @@ details summary{cursor:pointer;font-weight:600}
 @media (max-width:820px){.app{grid-template-columns:1fr}nav.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:8px}.brand{width:100%}.navlbl{display:none}nav.side .grow{display:none}#view{padding:18px 14px 70px}.top{padding:10px 14px}}
 @media print{nav.side,.top,.bar,.btn{display:none!important}.app{display:block}body{background:#fff}.tile,.card{box-shadow:none}}
 .leaflet-tile-pane{filter:saturate(.55) contrast(.96) brightness(1.03)}
+
+/* ---------- alert cards, shipment header ---------- */
+.issue .sev{display:inline-block;font:800 10.5px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;margin-bottom:5px}
+.issue.crit .sev{color:var(--crit)}.issue.warn .sev{color:var(--warn)}.issue.info .sev{color:var(--sea)}
+.issue b{font:700 14.5px/1.35 var(--display);color:var(--ink)}
+.issue .dt{display:block;margin-top:5px;color:var(--ink2);font-size:13px}
+.issue .next{display:block;margin-top:8px;padding:8px 11px;border-radius:9px;background:color-mix(in srgb,var(--panel) 70%,transparent);font-size:13px;color:var(--ink)}
+.issue .next i{font:700 10.5px var(--display);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:8px}
+.routebar{display:flex;align-items:center;gap:6px 22px;flex-wrap:wrap;margin-bottom:12px}
+.routebar span{display:flex;flex-direction:column;font:600 14px var(--body);color:var(--ink)}
+.routebar i{font:700 10.5px var(--display);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.routebar em{font-style:normal;color:var(--muted);font-size:18px;margin-top:12px}
+input[type=file]{padding:7px 10px;max-width:100%}
+input[type=file]::file-selector-button{font:600 13px var(--body);border:1px solid var(--line);background:var(--hover);color:var(--ink);border-radius:8px;padding:6px 12px;margin-right:10px;cursor:pointer}
+.empty::before{content:"";display:block;width:44px;height:44px;margin:0 auto 12px;border-radius:14px;background:var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%238d9995' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8l9-5 9 5v8l-9 5-9-5z'/%3E%3Cpath d='M3 8l9 5 9-5M12 13v8'/%3E%3C/svg%3E") center/22px no-repeat}
+td.empty::before{display:none}
+.card>h3 .r .btn{font-size:12.5px}
