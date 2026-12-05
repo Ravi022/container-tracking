@@ -173,15 +173,29 @@ def summary_email(conn, now: datetime):
         escape(u["booking_no"]), escape(u["title"]), escape(u["pol"] or "?"), escape(u["pod"] or "?"), escape(u["liner"] or ""), escape(u["action"] or "")) for u in s["urgent"]) or "<li>No open problems.</li>"
     arr = "".join("<tr><td style='padding:4px 10px'>%s</td><td style='padding:4px 10px'>%s</td><td style='padding:4px 10px'>%s</td><td style='padding:4px 10px;text-align:right'>%d</td></tr>" % (
         escape(a["eta"][:10]), escape(a["booking_no"]), escape(a["pod"] or ""), a["containers"]) for a in s["arrivals"]) or "<tr><td style='padding:4px 10px'>None in the next 14 days</td></tr>"
+    flag_txt = {"check": "Check data", "crit": "Critical", "warn": "Warning", "ok": "Normal", "unknown": "No hub date", "onward": "On onward vessel"}
+    flag_col = {"check": "#bd7300", "crit": "#cc2d43", "warn": "#bd7300", "ok": "#14885a", "unknown": "#5a6678", "onward": "#1f4fd8"}
+    cell = "padding:4px 8px;border-bottom:1px solid #e3e7ee"
+    ts_rows = "".join(
+        "<tr><td style='%s'>%s</td><td style='%s'>%s</td><td style='%s'>%s</td><td style='%s;text-align:right'>%d</td><td style='%s'>%s</td><td style='%s;color:%s;font-weight:600'>%s</td></tr>" % (
+            cell, escape(t["booking_no"]), cell, escape(t["hub"]), cell, escape(t["pod"] or ""), cell, t["containers"], cell,
+            "left the hub" if t["moved_on"] else ("%s days" % t["days"] if t["days"] is not None else "n/a"), cell, flag_col[t["flag"]], flag_txt[t["flag"]])
+        for t in s["transshipment"]) or "<tr><td style='padding:4px 8px'>No cargo is waiting at a transshipment port.</td></tr>"
+    ts_html = ("<h3>Cargo at a transshipment port right now (%d shipments, %d containers)</h3>"
+               "<table style='border-collapse:collapse;width:100%%;font-size:13px'><tr style='color:#5a6678'><td style='padding:4px 8px'>Booking</td><td style='padding:4px 8px'>Waiting at</td>"
+               "<td style='padding:4px 8px'>Final port</td><td style='padding:4px 8px;text-align:right'>Boxes</td><td style='padding:4px 8px'>Waiting</td><td style='padding:4px 8px'>Flag</td></tr>%s</table>"
+               "<p style='color:#8a94a6;font-size:12px'>\"Check data\" means the wait is so long that the line probably never reported the departure.</p>") % (
+        len(s["transshipment"]), sum(t["containers"] for t in s["transshipment"]), ts_rows)
     html = ("<div style='font-family:Segoe UI,Arial,sans-serif;max-width:720px;color:#0f1a2b'><h2 style='margin:0 0 4px'>Container summary</h2>"
             "<p style='color:#5a6678;margin:0 0 14px'>%s</p><table style='border-collapse:collapse;margin-bottom:16px'><tr>%s</tr></table>"
             "<h3>Where everything is</h3><table style='border-collapse:collapse;width:100%%'>%s</table>"
-            "<h3>Top problems</h3><ol style='padding-left:20px'>%s</ol><h3>Next arrivals</h3>"
+            "%s<h3>Top problems</h3><ol style='padding-left:20px'>%s</ol><h3>Next arrivals</h3>"
             "<table style='border-collapse:collapse;width:100%%'><tr style='color:#5a6678'><td style='padding:4px 10px'>ETA</td><td style='padding:4px 10px'>Booking</td><td style='padding:4px 10px'>Port</td><td style='padding:4px 10px;text-align:right'>Containers</td></tr>%s</table>"
             "<p style='color:#8a94a6;font-size:12px;margin-top:16px'>Sent by the container tracking system.</p></div>") % (
-        now.strftime("%A %d %B %Y"), tiles, status, urgent, arr)
-    text = "%s\n\n%d shipments, %d containers, %d critical alerts.\n\nTop problems:\n%s\n\nNext arrivals:\n%s" % (
+        now.strftime("%A %d %B %Y"), tiles, status, ts_html, urgent, arr)
+    text = "%s\n\n%d shipments, %d containers, %d critical alerts.\n\nAt a transshipment port now:\n%s\n\nTop problems:\n%s\n\nNext arrivals:\n%s" % (
         subject, s["shipments"], s["containers"], s["critical"],
+        "\n".join("- %s at %s to %s: %s (%s)" % (t["booking_no"], t["hub"], t["pod"] or "?", "left the hub" if t["moved_on"] else ("%s days" % t["days"] if t["days"] is not None else "n/a"), flag_txt[t["flag"]]) for t in s["transshipment"]) or "- none",
         "\n".join("- %s: %s (next: %s)" % (u["booking_no"], u["title"], u["action"] or "") for u in s["urgent"]) or "- none",
         "\n".join("- %s %s %s (%d containers)" % (a["eta"][:10], a["booking_no"], a["pod"] or "", a["containers"]) for a in s["arrivals"]) or "- none")
     return subject, text, html

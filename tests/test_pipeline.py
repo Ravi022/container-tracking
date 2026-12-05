@@ -1036,6 +1036,10 @@ class TransshipmentReportTests(unittest.TestCase):
         e = [r for r in insights.at_transshipment(conn, now) if r["booking_no"] == "E"][0]
         self.assertEqual((e["flag"], e["days"], e["moved_on"]), ("onward", None, True))        # loaded on the onward ship, not waiting
         self.assertEqual(insights.summary(conn, now)["transshipment"][0]["booking_no"], "C")
+        subject, text, html = insights.summary_email(conn, now)
+        self.assertIn("transshipment port right now", html)
+        self.assertIn("C at Colombo", text)
+        self.assertIn("Check data", html)
 
 
 class TimeToCargoTests(unittest.TestCase):
