@@ -88,7 +88,7 @@ def compute(conn, now: Optional[datetime] = None) -> Dict:
         if pp and not actual_dt and last and last["bound_for_pod"]:
             from .legs import own_eta
             mine = own_eta(dict(v), [{"ts": p["ts"], "speed_knots": p["speed_knots"]} for p in pos], (pp["lat"], pp["lon"]), now)
-        rows.append({"booking_id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pod": b["pod"], "vessel": v["name"],
+        rows.append({"booking_id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"], "vessel": v["name"],
                      "status": b["status"], "line_eta": iso(line_now), "line_eta_first": b["eta_pod_original"], "line_changes": max(0, len(hist) - 1),
                      "ship_destination": v["destination"], "ship_eta": last["ship_eta"] if last else None,
                      "ship_eta_kind": last["ship_eta_kind"] if last else None, "drift_days": last["drift_days"] if last else None,

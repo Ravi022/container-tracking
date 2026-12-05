@@ -153,11 +153,11 @@ function etaCompareCard(c){
   const score=s.winner?`<p style="margin:0 0 12px"><b>Measured against real arrivals:</b> the ship's ETA was off by ${s.ship_mean_abs_error_days} days on average, the line's by ${s.line_mean_abs_error_days} days. The <b>${s.winner}</b> was closer (${s.scored_points} estimates scored).</p>`
     :`<p class="muted" style="margin:0 0 12px">No ship has arrived since tracking began, so nobody is scored yet. Every position and ETA change is stored, and each estimate is scored automatically against the real arrival time.</p>`;
   return `<div class="card"><h3>Line ETA against the ship's own ETA<span class="r muted" style="font-size:12.5px">${s.comparable_now} of ${s.bookings} comparable now</span></h3><div class="pad">${score}</div>
-    <div class="wrap"><table><thead><tr><th>Shipment</th><th>Line's ETA</th><th>Ship heading for</th><th>Ship's ETA</th><th>Verdict</th></tr></thead><tbody>
-    ${c.bookings.map(r=>`<tr><td><a href="#/shipments/${r.booking_id}/vessel" class="mono">${esc(r.booking_no)}</a><span class="sub">${esc(r.vessel)} &rarr; ${esc(r.pod||'?')}</span></td>
+    <div class="wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>Line's ETA</th><th>Ship heading for</th><th>Ship's ETA</th><th>Verdict</th></tr></thead><tbody>
+    ${c.bookings.map(r=>`<tr><td><a href="#/shipments/${r.booking_id}/vessel" class="mono">${esc(r.booking_no)}</a><span class="sub">${esc(r.vessel)}</span></td>${routeCell(r.pol,r.pod)}
       <td>${r.line_eta?fdt(r.line_eta):'<span class="muted">n/a</span>'}<span class="sub">${r.line_changes?'changed '+r.line_changes+' times':'not changed yet'}</span></td>
       <td>${esc(r.ship_destination||'n/a')}</td><td>${r.ship_eta?fdt(r.ship_eta):'<span class="muted">n/a</span>'}<span class="sub">${r.ship_eta_kind==='predicted'?'vendor prediction':r.ship_eta_kind==='crew'?'entered by the crew':''}</span></td>
-      <td><span class="tag ${kindTag[r.kind]||''}">${r.kind==='agree'?'Agree':r.kind==='differ'?'Differ':r.kind==='arrived'?'Arrived':r.kind==='stale'?'Stale destination':'Not comparable'}</span><span class="sub">${esc(r.verdict)}</span></td></tr>`).join('')||'<tr><td colspan="5" class="empty">No ships yet.</td></tr>'}</tbody></table></div></div>`;
+      <td><span class="tag ${kindTag[r.kind]||''}">${r.kind==='agree'?'Agree':r.kind==='differ'?'Differ':r.kind==='arrived'?'Arrived':r.kind==='stale'?'Stale destination':'Not comparable'}</span><span class="sub">${esc(r.verdict)}</span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No ships yet.</td></tr>'}</tbody></table></div></div>`;
 }
 
 /* port calls: what the line reported next to what the ship's own AIS shows */

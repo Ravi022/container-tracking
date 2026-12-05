@@ -148,7 +148,7 @@ def summary(conn, now: datetime, th: Dict = None) -> Dict:
     for b in open_b:
         e = parse(b["eta_pod"])
         if e and now - timedelta(days=1) <= e <= now + timedelta(days=14) and b["status"] not in ARRIVED_STATES:
-            soon.append({"booking_no": b["booking_no"], "pod": b["pod"], "liner": b["liner"], "vessel": b["vessel"], "eta": b["eta_pod"],
+            soon.append({"booking_no": b["booking_no"], "pol": b["pol"], "pod": b["pod"], "liner": b["liner"], "vessel": b["vessel"], "eta": b["eta_pod"],
                          "containers": b["n_containers"] or 1, "days": round((e - now).total_seconds() / 86400, 1)})
     soon.sort(key=lambda x: x["eta"])
     late = delays(conn, now, 2)[:5]

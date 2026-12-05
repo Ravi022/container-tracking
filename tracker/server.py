@@ -347,7 +347,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 status = q.get("status", ["open"])[0]
                 where = {"open": "a.status IN ('new','sent')", "resolved": "a.status='resolved'"}.get(status, "1=1")
                 return self._json(_rows(conn.execute(
-                    "SELECT a.*, b.booking_no, b.pod, b.liner FROM alerts a JOIN bookings b ON b.id=a.booking_id WHERE " + where +
+                    "SELECT a.*, b.booking_no, b.pol, b.pod, b.liner FROM alerts a JOIN bookings b ON b.id=a.booking_id WHERE " + where +
                     " ORDER BY CASE a.severity WHEN 'crit' THEN 0 ELSE 1 END, a.created_at DESC")))
             if path == "/api/summary":
                 return self._json({
@@ -412,7 +412,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json(insights.calendar(conn, (q.get("month") or [""])[0], datetime.now()))
             if path == "/api/tracking":
                 return self._json(_rows(conn.execute(
-                    "SELECT b.id, b.booking_no, b.liner, b.scac, b.provider_ref, b.closed, b.last_sync, b.line_checked_at, b.tracking_stopped,"
+                    "SELECT b.id, b.booking_no, b.liner, b.pol, b.pod, b.scac, b.provider_ref, b.closed, b.last_sync, b.line_checked_at, b.tracking_stopped,"
                     " t.status, t.failed_reason, t.is_retrying, t.retry_count, t.created_at registered_at FROM bookings b"
                     " LEFT JOIN tracking_requests t ON t.booking_id=b.id ORDER BY b.booking_no")))
             if path == "/api/lines":

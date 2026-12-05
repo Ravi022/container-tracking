@@ -10,7 +10,7 @@ function ackDialog(a,after){
 function alertCard(a,after,showShipment){
   const acked=!!a.ack_at;
   return `<div class="issue ${a.severity} ${acked?'acked':''}"><div class="body"><span class="sev">${a.severity==='crit'?'Critical':a.severity==='warn'?'Warning':'Info'}</span><b>${esc(a.title)}</b>
-    ${showShipment?`<span class="sub"><a href="#/shipments/${a.booking_id}">${esc(a.booking_no)}</a> &middot; ${esc(a.pod||'')} &middot; ${esc(a.liner||'')}</span>`:''}
+    ${showShipment?`<span class="sub"><a href="#/shipments/${a.booking_id}">${esc(a.booking_no)}</a> &middot; ${esc(a.pol||'?')} &rarr; ${esc(a.pod||'?')} &middot; ${esc(a.liner||'')}</span>`:''}
     <span class="dt">${esc(a.detail||'')}</span>${a.action?`<span class="next"><i>Next step</i> ${esc(a.action)}</span>`:''}
     ${a.exposure?`<br><b style="color:var(--crit)">Penalty exposure ${num(a.exposure)}</b>`:''}
     ${acked?`<span class="sub">Acknowledged by ${esc(a.ack_by||'someone')} ${ago(a.ack_at)}${a.ack_note?': '+esc(a.ack_note):''}</span>`:''}
@@ -53,8 +53,8 @@ page(/^#\/?$/,'overview',async quiet=>{
     <div class="card"><h3>Live map<span class="r"><a href="#/map">Open full map</a></span></h3><div class="mapbox" id="ovmap"></div><div class="mapnote">${mapLegend(mp.bookings.some(b=>b.position&&b.position.source==='estimated'))}</div></div>
     <div class="grid2">
       <div class="card"><h3>Needs attention<span class="r"><a href="#/alerts">All alerts</a></span></h3><div class="pad">${need.length?need.slice(0,6).map(a=>alertCard(a,null,true)).join(''):'<div class="empty">Nothing needs attention. Everything tracked is on plan.</div>'}</div></div>
-      <div class="card"><h3>Arriving next<span class="r"><a href="#/shipments">All shipments</a></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Destination</th><th>ETA</th><th>In</th></tr></thead><tbody>
-        ${soon.map(b=>{const d=daysTo(b.eta_pod);return `<tr class="click" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${esc(b.liner||'')}</span></td><td>${esc(b.pod||'')}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td><td>${d==null?'':d<0?'<span class="tag crit">'+(-d)+'d late</span>':d+' days'}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">No shipments yet. <a href="#/add">Add one</a></td></tr>'}</tbody></table></div></div>
+      <div class="card"><h3>Arriving next<span class="r"><a href="#/shipments">All shipments</a></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>ETA</th><th>In</th></tr></thead><tbody>
+        ${soon.map(b=>{const d=daysTo(b.eta_pod);return `<tr class="click" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${esc(b.liner||'')}</span></td>${routeCell(b.pol,b.pod)}<td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td><td>${d==null?'':d<0?'<span class="tag crit">'+(-d)+'d late</span>':d+' days'}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">No shipments yet. <a href="#/add">Add one</a></td></tr>'}</tbody></table></div></div>
     </div>
 `);
   $$('[data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go);

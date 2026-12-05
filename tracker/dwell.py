@@ -96,7 +96,7 @@ def compute(conn, now: datetime, th: Optional[dict] = None) -> Dict:
         b = dict(b)
         evs = [dict(r) for r in conn.execute("SELECT * FROM events WHERE booking_id=?", (b["id"],))]
         for s in booking_stages(evs, now):
-            rows.append(dict(s, booking_id=b["id"], booking_no=b["booking_no"], liner=b["liner"] or "Unknown",
+            rows.append(dict(s, booking_id=b["id"], booking_no=b["booking_no"], liner=b["liner"] or "Unknown", pol=b["pol"], pod=b["pod"],
                              closed=bool(b["closed"]), over=s["days"] >= limits[s["stage"]]))
     by_port: Dict[tuple, List[dict]] = defaultdict(list)
     by_line: Dict[tuple, List[dict]] = defaultdict(list)

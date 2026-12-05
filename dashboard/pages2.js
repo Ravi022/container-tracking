@@ -12,10 +12,10 @@ page(/^#\/containers$/,'containers',async quiet=>{
     const rows=cn.filter(c=>(CT.closed||!c.closed)&&(CT.status==='all'||c.status===CT.status)&&(CT.line==='all'||c.liner===CT.line)&&(!CT.issues||c.holds.length||c.fees.length)&&
       (!q||[c.container_no,c.booking_no,c.liner,c.pod,c.pol,c.vessel,c.seal].join(' ').toLowerCase().includes(q)));
     $('#cbody').innerHTML=rows.map(c=>`<tr class="click ${c.closed?'closed':''}" data-go="${c.booking_id}"><td><span class="mono">${esc(c.container_no)}</span><span class="sub">${esc((c.size||'')+' '+(c.ctype||''))}</span></td>
-      <td>${esc(c.booking_no)}<span class="sub">${esc(c.pol||'')} &rarr; ${esc(c.pod||'')}</span></td><td>${esc(c.liner||'')}</td>
+      <td>${esc(c.booking_no)}</td>${routeCell(c.pol,c.pod)}<td>${esc(c.liner||'')}</td>
       <td><span class="pill ${statusClass(c.booking_status)}">${esc(CSTATUS[c.status]||c.status||'n/a')}</span></td>
       <td>${esc(c.vessel||'')}<span class="sub">${esc(c.voyage||'')}</span></td><td>${fd(c.eta_pod)}</td>
-      <td>${c.holds.length?'<span class="tag crit">Hold: '+esc(c.holds.join(', '))+'</span> ':''}${c.fees.length?'<span class="tag warn">Fees due</span> ':''}${c.pickup_lfd?'Last free day '+fd(c.pickup_lfd):c.available?'<span class="tag ok">Ready</span>':'<span class="muted">Not yet</span>'}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No containers match.</td></tr>';
+      <td>${c.holds.length?'<span class="tag crit">Hold: '+esc(c.holds.join(', '))+'</span> ':''}${c.fees.length?'<span class="tag warn">Fees due</span> ':''}${c.pickup_lfd?'Last free day '+fd(c.pickup_lfd):c.available?'<span class="tag ok">Ready</span>':'<span class="muted">Not yet</span>'}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No containers match.</td></tr>';
     $('#ccount').textContent=rows.length+' of '+cn.length+' containers';
     $$('#cbody [data-go]').forEach(r=>r.onclick=()=>location.hash='#/shipments/'+r.dataset.go+'/containers');
   };
@@ -26,7 +26,7 @@ page(/^#\/containers$/,'containers',async quiet=>{
       <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="ci" ${CT.issues?'checked':''}> Only holds or fees</label>
       <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="cc" ${CT.closed?'checked':''}> Show stopped</label>
       <span class="grow"></span><a class="btn" href="/api/export/containers.csv">Export CSV</a></div>
-    <div class="card"><div class="wrap"><table><thead><tr><th>Container</th><th>Shipment</th><th>Line</th><th>Status</th><th>Vessel</th><th>ETA</th><th>Holds, fees, pickup</th></tr></thead><tbody id="cbody"></tbody></table></div></div>`);
+    <div class="card"><div class="wrap"><table><thead><tr><th>Container</th><th>Shipment</th><th>Route</th><th>Line</th><th>Status</th><th>Vessel</th><th>ETA</th><th>Holds, fees, pickup</th></tr></thead><tbody id="cbody"></tbody></table></div></div>`);
   $('#cq').oninput=e=>{CT.q=e.target.value;draw()};$('#cs').onchange=e=>{CT.status=e.target.value;draw()};$('#cl').onchange=e=>{CT.line=e.target.value;draw()};
   $('#ci').onchange=e=>{CT.issues=e.target.checked;draw()};$('#cc').onchange=e=>{CT.closed=e.target.checked;draw()};
   draw();
@@ -88,10 +88,10 @@ page(/^#\/add$/,'add',async quiet=>{
       <div class="full"><button class="btn pri">Add shipment</button></div></form></div></div>
     <div class="card"><h3>Import your report</h3><div class="pad"><div class="drop" id="drop"><p style="margin-top:0">Drop your Container Tracking Report here (.xlsx or .csv)</p><input type="file" id="file" accept=".xlsx,.csv"><p class="muted" style="font-size:12.5px;margin-bottom:0">Totals rows are skipped. Only booking, line, B/L and container numbers are read; everything else in the file is ignored.</p></div>
       <p><a href="/api/template.xlsx">Download the Excel template</a> with the columns the system reads.</p><div id="impResult"></div></div></div></div>
-    <div class="card"><h3>Vendor tracking status<span class="r"><button class="btn sm" id="tSync">Refresh all from vendor</button></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Line</th><th>Vendor status</th><th>Registered</th><th>Last vendor check</th><th></th></tr></thead><tbody>
-      ${tr.map(t=>`<tr class="${t.closed?'closed':''}"><td><a href="#/shipments/${t.id}">${esc(t.booking_no)}</a></td><td>${esc(t.liner||'')} <span class="muted mono">${esc(t.scac||'')}</span></td>
+    <div class="card"><h3>Vendor tracking status<span class="r"><button class="btn sm" id="tSync">Refresh all from vendor</button></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>Line</th><th>Vendor status</th><th>Registered</th><th>Last vendor check</th><th></th></tr></thead><tbody>
+      ${tr.map(t=>`<tr class="${t.closed?'closed':''}"><td><a href="#/shipments/${t.id}">${esc(t.booking_no)}</a></td>${routeCell(t.pol,t.pod)}<td>${esc(t.liner||'')} <span class="muted mono">${esc(t.scac||'')}</span></td>
       <td>${t.closed?'<span class="tag">Stopped</span>':t.provider_ref?`<span class="tag ${t.status==='failed'?'crit':'ok'}">${esc(t.status||'tracking')}</span>`:'<span class="tag warn">Not registered yet</span>'}${t.failed_reason?'<span class="sub">'+esc(t.failed_reason)+'</span>':''}</td>
-      <td>${fdt(t.registered_at)}</td><td>${t.last_sync?ago(t.last_sync):'never'}</td><td>${t.closed?'':`<button class="btn sm" data-sy="${t.id}">Refresh</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No shipments yet.</td></tr>'}</tbody></table></div></div>`);
+      <td>${fdt(t.registered_at)}</td><td>${t.last_sync?ago(t.last_sync):'never'}</td><td>${t.closed?'':`<button class="btn sm" data-sy="${t.id}">Refresh</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No shipments yet.</td></tr>'}</tbody></table></div></div>`);
   $('#a_liner').onchange=e=>{$('#scacBox').hidden=e.target.value!=='__other'};
   $('#addForm').onsubmit=async e=>{e.preventDefault();const g=k=>$('#a_'+k).value.trim();const other=g('liner')==='__other';
     try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',container_nos:g('container_nos')});
@@ -197,7 +197,7 @@ page(/^#\/settings$/,'settings',async quiet=>{
 
 function dwellCards(dw){
   const d=x=>x==null?'<span class="muted">n/a</span>':x+' days';
-  const now=dw.waiting_now.length?`<table><thead><tr><th>Shipment</th><th>Where</th><th>Since</th><th>Waiting</th><th>Limit</th></tr></thead><tbody>${dw.waiting_now.map(r=>`<tr><td><a href="#/shipments/${r.booking_id}/events">${esc(r.booking_no)}</a><span class="sub">${esc(r.liner)}${r.boxes>1?' &middot; '+r.boxes+' containers':''}</span></td>
+  const now=dw.waiting_now.length?`<table><thead><tr><th>Shipment</th><th>Route</th><th>Where</th><th>Since</th><th>Waiting</th><th>Limit</th></tr></thead><tbody>${dw.waiting_now.map(r=>`<tr><td><a href="#/shipments/${r.booking_id}/events">${esc(r.booking_no)}</a><span class="sub">${esc(r.liner)}${r.boxes>1?' &middot; '+r.boxes+' containers':''}</span></td>${routeCell(r.pol,r.pod)}
     <td>${esc(r.port)}<span class="sub">${esc({pol:'Loading port',hub:'Transshipment port',pod:'Discharge port'}[r.stage])}</span></td><td>${fdt(r.start)}</td>
     <td><span class="tag ${r.over?(r.days>=2*dw.limits[r.stage]?'crit':'warn'):'ok'}">${r.days.toFixed(1)} days</span></td><td>${dw.limits[r.stage]} days</td></tr>`).join('')}</tbody></table>`:'<div class="pad"><span class="muted">Nothing is waiting at a port right now.</span></div>';
   const ports=dw.by_port.length?`<table><thead><tr><th>Port</th><th>Stage</th><th>Visits</th><th>Average (finished)</th><th>Longest</th><th>Over limit</th></tr></thead><tbody>${dw.by_port.map(p=>`<tr><td>${esc(p.port)}</td><td>${esc(p.stage_name)}</td><td>${p.visits}${p.ongoing?' <span class="tag acc">'+p.ongoing+' now</span>':''}</td><td>${d(p.avg_days)}</td><td>${d(p.longest_days)}</td><td>${p.over_limit?'<span class="tag warn">'+p.over_limit+'</span>':'0'}</td></tr>`).join('')}</tbody></table>`:'<div class="pad"><span class="muted">No port stays yet.</span></div>';
