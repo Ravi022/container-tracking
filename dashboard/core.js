@@ -58,7 +58,7 @@ const confirmBox=(title,msg,onOk,label='Confirm')=>modal(title,`<p style="margin
 function showLogin(){
   if($('#loginv'))return;
   const v=document.createElement('div');v.id='loginv';v.className='veil';v.style.background='var(--bg)';
-  v.innerHTML=`<form class="login"><img src="/logo.png" alt="Rashmi Group" width="130" style="display:block;margin:0 auto 14px"><label for="pw">Password</label><input id="pw" type="password" style="width:100%" autocomplete="current-password" autofocus><p class="err" id="lerr" hidden style="margin-top:12px"></p><button class="btn pri" style="width:100%;margin-top:14px">Log in</button></form>`;
+  v.innerHTML=`<form class="login"><h2 class="pg" style="margin-bottom:12px">Container Tracking</h2><label for="pw">Password</label><input id="pw" type="password" style="width:100%" autocomplete="current-password" autofocus><p class="err" id="lerr" hidden style="margin-top:12px"></p><button class="btn pri" style="width:100%;margin-top:14px">Log in</button></form>`;
   document.body.appendChild(v);
   $('form',v).onsubmit=async e=>{e.preventDefault();try{await post('/api/login',{password:$('#pw').value});v.remove();route()}catch(x){$('#lerr').hidden=false;$('#lerr').textContent=x.message}};
 }
