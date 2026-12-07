@@ -218,6 +218,7 @@ td .mono{font-weight:600;color:var(--ink)}
 .maplist div{padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s}
 .maplist div:hover{background:var(--hover)}
 .mapchips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.glbtip{background:rgba(15,23,42,.92);color:#fff;padding:6px 9px;border-radius:8px;font-size:12px;line-height:1.45}
 .leglist{margin:6px 0 4px;padding:6px 8px;background:#f5f7fa;border-radius:8px;font-size:12px;line-height:1.5}
 .leglist .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .leglist .dn{color:#6b7079}.leglist .cur{font-weight:700}.leglist em{font-style:normal;background:#0284c7;color:#fff;border-radius:4px;padding:0 5px;font-size:11px}

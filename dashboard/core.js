@@ -213,18 +213,22 @@ const ST_LABEL={'At POL':'At loading port','IN_TRANSIT':'In transit'};const stLa
 
 /* ---------- a shipment's full route, leg by leg: sailed legs solid, legs still to sail dashed ---------- */
 const ROUTE_PAL=['#0284c7','#e8590c','#7c3aed','#0b6b5d','#c2255c','#2f9e44'];
-function legLines(b,col,{w=3,op=.9}={},layer){
-  const r=b.route||[],legs=(b.legs||[]).filter(l=>l.i1!=null);if(r.length<2)return;
-  if(!legs.length){L.polyline(r,{color:col,weight:w,dashArray:'6 8',opacity:op}).addTo(layer);return}
+/* the route cut into pieces: {pts, sailed, tip}; the leg being sailed is split at the ship (used by the map and the 3D globe) */
+function legSegments(b){
+  const r=b.route||[],legs=(b.legs||[]).filter(l=>l.i1!=null),out=[];if(r.length<2)return out;
+  if(!legs.length)return [{pts:r,sailed:false,tip:''}];
   const pos=b.position||b.vessel_live,cur=legs.findIndex(l=>!l.done);
   legs.forEach((l,i)=>{let pts=r.slice(l.i0,l.i1+1);if(pts.length<2)return;
-    if(i===cur&&pos&&pos.lat!=null){                                 // the leg being sailed: solid up to the ship, dashed after it
+    const tip=`<b class="mono">${esc(b.booking_no)}</b> &middot; leg ${i+1} of ${legs.length}<br>${esc(l.from)} &rarr; ${esc(l.to)}<br>${l.vessel?esc(l.vessel+' '+(l.voyage||'')):'Ship not named yet'} &middot; `;
+    if(i===cur&&pos&&pos.lat!=null){
       let k=0,best=1e9;pts.forEach((p,j)=>{const d=(p[0]-pos.lat)**2+(p[1]-pos.lon)**2;if(d<best){best=d;k=j}});
-      if(best<25){const here=[pos.lat,pos.lon];
-        L.polyline([...pts.slice(0,k+1),here],{color:col,weight:w+1,opacity:op}).addTo(layer);
-        pts=[here,...pts.slice(k+1)];if(pts.length<2)return}}
-    L.polyline(pts,{color:col,weight:l.done?w+1:w,dashArray:l.done?null:'6 8',opacity:op}).addTo(layer)
-      .bindTooltip(`<b class="mono">${esc(b.booking_no)}</b> &middot; leg ${i+1} of ${legs.length}<br>${esc(l.from)} &rarr; ${esc(l.to)}<br>${l.vessel?esc(l.vessel+' '+(l.voyage||'')):'Ship not named yet'} &middot; ${l.done?'sailed':'still to sail'}`,{sticky:true})});
+      if(best<25){const here=[pos.lat,pos.lon];out.push({pts:[...pts.slice(0,k+1),here],sailed:true,tip:tip+'sailing now'});pts=[here,...pts.slice(k+1)]}}
+    if(pts.length>1)out.push({pts,sailed:l.done,tip:tip+(l.done?'sailed':i===cur?'sailing now':'still to sail')});
+  });
+  return out;
+}
+function legLines(b,col,{w=3,op=.9}={},layer){
+  legSegments(b).forEach(s=>{const pl=L.polyline(s.pts,{color:col,weight:s.sailed?w+1:w,dashArray:s.sailed?null:'6 8',opacity:op}).addTo(layer);if(s.tip)pl.bindTooltip(s.tip,{sticky:true})});
 }
 /* "1. Haldia → Colombo · ORCHARD STAR ✓" for every leg, the current one marked */
 function legList(b,col){

@@ -17,7 +17,7 @@ page(/^#\/globe$/,'globe',async quiet=>{
   const all=mp.bookings;
   const statuses=[...new Set(all.map(b=>b.status||'Not started'))];
   let sel=null,filter='all',spin=true,jports=[];
-  setView(`<h2 class="pg">3D Globe</h2><p class="pgsub">Drag to turn the Earth, scroll to zoom, click a ship or a card to see it. Bright line = where the ship has been, dashed line = planned route.</p>
+  setView(`<h2 class="pg">3D Globe</h2><p class="pgsub">Drag to turn the Earth, scroll to zoom, click a ship or a card to see it. Each shipment's full route, port by port: solid = already sailed, dashed = still to sail. Point at a line to see the leg and its ship.</p>
     <div class="glbover" id="glbOver"></div><div class="glbwrap" id="glbWrap"><div class="glbside"><div class="glbchips" id="glbChips"></div><div id="glbList"></div></div>
       <div class="glbstage"><div id="glbEl"></div>
         <div class="glbtools"><button class="glbbtn" id="glbFull" title="Fill the whole screen (Esc to leave)">Full screen</button><button class="glbbtn" id="glbSpin" title="Turn automatic rotation on or off">Rotate: on</button><button class="glbbtn" id="glbReset">Reset view</button></div>
@@ -46,13 +46,12 @@ page(/^#\/globe$/,'globe',async quiet=>{
     // routes
     const paths=[];
     list.forEach(b=>{
-      const c=glbColor(b),dim=sel&&sel.id!==b.id;
-      if(b.route&&b.route.length>1)paths.push({pts:b.route,color:dim?'rgba(255,255,255,.14)':'rgba(255,255,255,.85)',dash:true,id:b.id});
-      const done=b.trail&&b.trail.length>1?b.trail.map(t=>[t[0],t[1]]):b.route_done;
-      if(done&&done.length>1)paths.push({pts:done,color:dim?c+'55':c,dash:false,id:b.id});
+      const c=glbColor(b),mine=sel&&sel.id===b.id,dim=sel&&!mine;
+      legSegments(b).forEach(s=>paths.push({pts:s.pts,dash:!s.sailed,tip:s.tip,id:b.id,mine,
+        color:s.sailed?(dim?c+'40':c):(dim?'rgba(255,255,255,.12)':mine?'rgba(255,255,255,.95)':'rgba(255,255,255,.6)')}));
     });
     g.pathsData(paths).pathPointLat(p=>p[0]).pathPointLng(p=>p[1]).pathPoints('pts').pathColor('color')
-      .pathStroke(d=>d.dash?.5:1.3).pathDashLength(d=>d.dash?.012:1).pathDashGap(d=>d.dash?.012:0).pathDashAnimateTime(d=>d.dash?0:0)
+      .pathStroke(d=>(d.dash?.5:1.3)*(d.mine?1.8:1)).pathLabel(d=>d.tip?`<div class="glbtip">${d.tip}</div>`:'').pathDashLength(d=>d.dash?.012:1).pathDashGap(d=>d.dash?.012:0).pathDashAnimateTime(d=>d.dash?0:0)
       .pathResolution(2).pathPointAlt(.004).pathTransitionDuration(0);
     // ports
     const ports=new Map();
