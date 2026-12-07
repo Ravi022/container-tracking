@@ -160,12 +160,15 @@ async function refreshChrome(){
   }catch(e){}
 }
 async function runSync(only){
+  let ships=false;
+  if(!only){try{const h=await api('/api/health'),v=h.vessel_api||{};
+    if(v.configured&&!v.blocked&&v.active_vessels)ships=confirm(`Refresh container data and all ${v.active_vessels} ship positions?\n\nShip positions use ${v.active_vessels} Zylalabs credits (${v.remaining??'?'} left).\nOK = containers and ships, Cancel = containers only.`)}catch(e){}}
   const b=$('#syncBtn');b.disabled=true;b.innerHTML='<span class="sp"></span> Refreshing';
   try{
-    const r=await post('/api/sync',only?{booking_id:only}:{});
+    const r=await post('/api/sync',only?{booking_id:only}:{vessels:ships});
     if(!r.started)toast('A refresh is already running');
-    for(let i=0;i<120;i++){await new Promise(x=>setTimeout(x,2500));const j=await api('/api/sync/status');
-      if(!j.running){j.error?toast('Refresh failed: '+j.error,'bad'):toast('Refreshed: '+((j.stats||{}).synced||0)+' synced, '+((j.stats||{}).not_found||0)+' not found yet, '+((j.stats||{}).errors||0)+' errors','good');break}}
+    for(let i=0;i<200;i++){await new Promise(x=>setTimeout(x,2500));const j=await api('/api/sync/status');
+      if(!j.running){if(j.error)toast('Refresh failed: '+j.error,'bad');else{const s=j.stats||{},v=s.vessels;toast('Refreshed: '+(s.synced||0)+' synced, '+(s.not_found||0)+' not found yet, '+(s.errors||0)+' errors'+(v?(' | Ships: '+(v.polled||0)+' polled, '+(v.new_positions||0)+' new positions'+(v.errors&&v.errors.length?', '+v.errors.length+' failed':'')+(v.remaining!=null?', '+v.remaining+' credits left':'')):''),v&&v.errors&&v.errors.length&&!v.polled?'bad':'good')}break}}
   }catch(e){toast(e.message,'bad')}
   await refreshChrome();route(true);
 }

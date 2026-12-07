@@ -45,12 +45,20 @@ def verify_signature(secret: str, body: bytes, signature: str) -> bool:
     return hmac.compare_digest(want, signature.strip().lower())
 
 
-def _run_sync(db_path: str, cfg: dict, only: int = None) -> None:
+def _run_sync(db_path: str, cfg: dict, only: int = None, vessels: bool = False) -> None:
     try:
         from .providers import get_provider
         c = connect(db_path)
         try:
             stats = ingest.sync(c, get_provider((cfg or {}).get("provider", "terminal49"), cfg or {}), only=only)
+            if vessels:                       # manual Refresh: every ship's position too (one paid Zylalabs call per ship)
+                from . import vesselpos
+                JOB.update(scope="ship positions")
+                try:
+                    stats["vessels"] = vesselpos.poll_all(c, db_path, cfg or {}, datetime.now(), force=True, log=lambda m: None)
+                    vesselpos.confirm_departures(c, log=lambda m: None)
+                except Exception as e:        # positions failing must not hide the container refresh
+                    stats["vessels"] = {"errors": [str(e)[:200]]}
             alerts.refresh_alerts(c, datetime.now(), alerts.settings(cfg))
             JOB.update(stats=stats, error=None)
         finally:
@@ -62,13 +70,13 @@ def _run_sync(db_path: str, cfg: dict, only: int = None) -> None:
         _sync_lock.release()
 
 
-def start_sync(db_path: str, cfg: dict, only: int = None, min_gap: float = 0.0) -> bool:
+def start_sync(db_path: str, cfg: dict, only: int = None, min_gap: float = 0.0, vessels: bool = False) -> bool:
     """Run a vendor sync in the background. Returns False if one is already running (or too recent)."""
     if time.time() - _last_sync_at[0] < min_gap or not _sync_lock.acquire(blocking=False):
         return False
     _last_sync_at[0] = time.time()
     JOB.update(running=True, started=iso(datetime.now()), finished=None, stats=None, error=None, scope="one booking" if only else "all open bookings")
-    threading.Thread(target=_run_sync, args=(db_path, cfg, only), daemon=True).start()
+    threading.Thread(target=_run_sync, args=(db_path, cfg, only, vessels), daemon=True).start()
     return True
 
 
@@ -231,7 +239,7 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json({"ok": True, "id": bid})
             if path == "/api/sync":
                 only = int(d["booking_id"]) if d.get("booking_id") else None
-                return self._json({"started": start_sync(db_path, cfg, only), "job": JOB})
+                return self._json({"started": start_sync(db_path, cfg, only, vessels=bool(d.get("vessels")) and not only), "job": JOB})
             if path == "/api/vessels/poll":
                 return self._json(_poll_one(conn, cfg, db_path, str(d.get("imo", ""))))
             if path == "/api/vessels/auto":
