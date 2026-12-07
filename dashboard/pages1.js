@@ -25,7 +25,7 @@ function bindAlerts(list,after){
 /* ---------------- Overview ---------------- */
 page(/^#\/?$/,'overview',async quiet=>{
   const [sum,bk,al,mp]=await Promise.all([api('/api/summary'),api('/api/bookings'),api('/api/alerts'),api('/api/map')]);
-  const open=bk.filter(b=>!b.closed),cnt=b=>b.scac==='VSSL'?0:(b.n_containers||b.known_containers||1);
+  const vo=bk.filter(b=>!b.closed&&b.scac==='VSSL'),open=bk.filter(b=>!b.closed&&b.scac!=='VSSL'),cnt=b=>b.scac==='VSSL'?0:(b.n_containers||b.known_containers||1);
   const by=s=>open.filter(b=>b.status===s).reduce((n,b)=>n+cnt(b),0);
   const need=al.filter(a=>!a.ack_at);
   const IC={box:'<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',ship:'<path d="M2 18c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0"/><path d="M4 14l2-7h12l2 7z"/><path d="M12 7V3"/>',hub:'<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>',pin:'<path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',bell:'<path d="M6 17V11a6 6 0 0112 0v6l2 2H4z"/><path d="M10 21h4"/>'};
@@ -48,6 +48,7 @@ page(/^#\/?$/,'overview',async quiet=>{
       t('At sea',sN('Mid Sea'),'Containers on a ship now','var(--sea)','#/shipments?status=Mid%20Sea','ship')+
       t('At transshipment port',sN('Transshipment'),'Waiting for the next ship','var(--hub)','#/shipments?status=Transshipment','hub')+
       t('At destination',sN('At POD')+sN('Delivered'),'Arrived or delivered','var(--ok)','#/shipments?status=At%20POD,Delivered','pin')+
+      t('Vessel-only shipments',vo.length,vo.length?vo.map(b=>esc(b.vessel)).join(', '):'Ships tracked without a booking','var(--sea)','#/shipments?status=all&line=VESSEL%20ONLY','ship')+
       t('Needs attention',need.length,need.filter(a=>a.severity==='crit').length+' critical',need.some(a=>a.severity==='crit')?'var(--crit)':need.length?'var(--warn)':'var(--ok)','#/alerts','bell')}</div>
     <div class="card"><h3>Where your ${total} containers are<span class="r"><a href="#/shipments?status=all">All shipments</a></span></h3><div class="pad"><div class="pipe">${stats.map(([k,n,l])=>`<i title="${esc(l)}: ${n}" style="flex:${n};--k:${PK[k]||'var(--idle)'}"></i>`).join('')}</div><div class="pipekey">${stats.map(([k,n,l])=>`<span><i style="--k:${PK[k]||'var(--idle)'}"></i>${esc(l)} <b>${n}</b> <span class="muted">${Math.round(100*n/(total||1))}%</span></span>`).join('')}</div></div></div>
     <div class="card"><h3>Live map<span class="r"><a href="#/map">Open full map</a></span></h3><div class="mapbox" id="ovmap"></div><div class="mapnote">${mapLegend(mp.bookings.some(b=>b.position&&b.position.source==='estimated'))}</div></div>
@@ -66,7 +67,7 @@ page(/^#\/?$/,'overview',async quiet=>{
 const SH={sort:'eta_pod',dir:1,status:'all',line:'all',closed:false,q:''};
 page(/^#\/shipments$/,'shipments',async quiet=>{
   const [bk,cn]=await Promise.all([api('/api/bookings'),api('/api/containers')]);
-  if(!quiet&&Object.keys(Q).length){SH.q=Q.q||'';if(Q.status)SH.status=Q.status}   // a link with its own filter starts clean; plain #/shipments keeps the last view
+  if(!quiet&&Object.keys(Q).length){SH.q=Q.q||'';if(Q.status)SH.status=Q.status;SH.line=Q.line||'all'}   // a link with its own filter starts clean; plain #/shipments keeps the last view
   const boxes={};cn.forEach(c=>{boxes[c.booking_id]=(boxes[c.booking_id]||'')+' '+c.container_no});
   const statuses=[...new Set(bk.map(b=>b.status||'Not started'))],lines=[...new Set(bk.map(b=>b.liner).filter(Boolean))];
   const draw=()=>{
@@ -76,7 +77,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
     const k=SH.sort,val=b=>k==='slip'?slip(b):k==='alerts'?b.open_alerts:b[k];
     rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
     const th=(key,label)=>`<th class="sortable" data-sort="${key}">${label}${SH.sort===key?(SH.dir>0?' &#9650;':' &#9660;'):''}</th>`;
-    $('#shbody').innerHTML=rows.map(b=>`<tr class="click ${b.closed?'closed':''}" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${b.bl_no?'B/L '+esc(b.bl_no):''}</span></td>
+    $('#shbody').innerHTML=rows.map(b=>`<tr class="click ${b.closed?'closed':''}" data-go="${b.id}${b.scac==='VSSL'?'/vessel':''}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${b.bl_no?'B/L '+esc(b.bl_no):''}</span></td>
       <td><b>${b.scac==='VSSL'?'&ndash;':(b.n_containers||b.known_containers||1)}</b></td>
       <td>${esc(b.pol||'?')}</td>
       <td>${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
@@ -123,9 +124,9 @@ page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
     <div class="bar"><h2 class="pg mono" style="font-family:var(--display);margin:0">${esc(b.booking_no)}</h2>
       <span class="pill ${b.closed?'':statusClass(b.status)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${slipTag(b)}<span class="grow"></span>
       ${d.line&&d.line.tracking_url?`<a class="btn" href="${esc(d.line.tracking_url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(d.line.name||'line')} site</a>`:''}
-      <button class="btn" id="bSync">Refresh this shipment</button><button class="btn" id="bShare">Share</button><button class="btn" id="bEdit">Edit</button>
+      ${b.scac==='VSSL'?'':'<button class="btn" id="bSync">Refresh this shipment</button>'}<button class="btn" id="bShare">Share</button><button class="btn" id="bEdit">Edit</button>
       <button class="btn" id="bTrack">${b.closed?'Resume tracking':'Stop tracking'}</button><button class="btn bad" id="bDel">Delete</button></div>
-    <div class="subrow"><div class="routebar"><span><i>From</i>${esc(b.pol||'Not known yet')}</span><em>&rarr;</em><span><i>To</i>${esc(b.pod||'Not known yet')}</span><span><i>Line</i>${esc(b.liner||'-')}</span><span><i>Containers</i>${Math.max(d.containers.length,b.n_containers||0)||1}</span></div>${etaPanel(d.eta_panel)}</div>
+    <div class="subrow"><div class="routebar"><span><i>From</i>${esc(b.pol||'Not known yet')}</span><em>&rarr;</em><span><i>To</i>${esc(b.pod||'Not known yet')}</span><span><i>Line</i>${esc(b.liner||'-')}</span><span><i>Containers</i>${b.scac==='VSSL'?'&ndash;':(Math.max(d.containers.length,b.n_containers||0)||1)}</span></div>${etaPanel(d.eta_panel)}</div>
     <div class="tabs">${TABS.map(([k,l])=>`<a href="#/shipments/${id}/${k}" class="${tab===k?'on':''}">${l}${k==='alerts'&&open.length?` (${open.length})`:''}</a>`).join('')}</div>`;
   let body='';
   if(tab==='overview')body=detOverview(d,open);
@@ -136,7 +137,7 @@ page(/^#\/shipments\/(\d+)(?:\/(\w+))?$/,'shipments',async(id,tab,quiet)=>{
   else if(tab==='alerts')body=detAlerts(d);
   else body=detVendor(d);
   setView(head+body);
-  $('#bSync').onclick=()=>runSync(+id);
+  if($('#bSync'))$('#bSync').onclick=()=>runSync(+id);
   $('#bEdit').onclick=()=>editDialog(b,reload);
   $('#bShare').onclick=()=>shareDialog({kind:'booking',booking_id:id,title:'shipment '+b.booking_no},reload);
   $('#bTrack').onclick=()=>{const go=async()=>{await post('/api/bookings/'+id+'/track',{action:b.closed?'resume':'stop'});toast(b.closed?'Tracking resumed':'Tracking stopped','good');reload()};
