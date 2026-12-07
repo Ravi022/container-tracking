@@ -86,17 +86,17 @@ function shipFacts(p){
 /* ---------- map (used by the overview, the map page and the shipment page) ---------- */
 const MAPS={};
 function shipIcon(h,fill,op){return L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:`<svg class="ship" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg);opacity:${op||1}"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${fill||'#d92d20'}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`})}
-function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
+function drawMap(el,bookings,{fit=true,onOpen=true,key,keep,allRoutes=false}={}){
   if(typeof L==='undefined'){el.innerHTML='<div class="empty">The map library could not load. This computer needs internet access for the map.</div>';return null}
   key=key||el.id;let prev=null;
   if(MAPS[key]){if(keep)prev={c:MAPS[key].getCenter(),z:MAPS[key].getZoom()};MAPS[key].remove();delete MAPS[key]}
   const m=L.map(el,{worldCopyJump:true,minZoom:2}).setView([20,60],3);MAPS[key]=m;
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:10,attribution:'&copy; OpenStreetMap contributors'}).addTo(m);
-  if(bookings.length>1){const ships=drawFleet(m,bookings,{onOpen,fit,prev});setTimeout(()=>m.invalidateSize(),50);m.ships=ships;return m}
+  if(bookings.length>1){const ships=drawFleet(m,bookings,{onOpen,fit,prev,allRoutes});setTimeout(()=>m.invalidateSize(),50);m.ships=ships;return m}
   const all=[],ships={};
   bookings.forEach(b=>{
     if(!b)return;
-    if(b.route&&b.route.length){L.polyline(b.route,{color:'#6b7079',weight:3,dashArray:'7 7',opacity:.9}).addTo(m);b.route.forEach(p=>all.push(p))}
+    if(b.route&&b.route.length){legLines(b,'#0284c7',{w:3,op:.9},m);b.route.forEach(p=>all.push(p))}
     const real=b.trail&&b.trail.length>1;
     if(!real&&b.route_done&&b.route_done.length>1)L.polyline(b.route_done,{color:'#0284c7',weight:4}).addTo(m);
     if(real){L.polyline(b.trail.map(t=>[t[0],t[1]]),{color:'#0b6b5d',weight:4,opacity:.9}).addTo(m);
@@ -109,7 +109,7 @@ function drawMap(el,bookings,{fit=true,onOpen=true,key,keep}={}){
         .bindPopup(`<b>${esc(st.name)}</b><br>${role}<br>${st.planned?'Expected ':'Reached '}${fdt(st.first)}`);
     });
     const p=b.position,vl=b.vessel_live;
-    const head=`<b>${esc(b.vessel||'Vessel')} ${esc(b.voyage||'')}</b><br>Shipment <span class="mono">${esc(b.booking_no)}</span> &middot; ${(b.containers||[]).length} containers<br>${esc(b.pol||'')} &rarr; ${esc(b.pod||'')}<br>`;
+    const head=`<b>${esc(b.vessel||'Vessel')} ${esc(b.voyage||'')}</b><br>Shipment <span class="mono">${esc(b.booking_no)}</span> &middot; ${(b.containers||[]).length} containers<br>${esc(b.pol||'')} &rarr; ${esc(b.pod||'')}<br>${legList(b)}`;
     const tail=`<br>ETA at destination (line) ${fd(b.eta)}`+(onOpen?`<br><a href="#/shipments/${b.id}">Open shipment</a>`:'');
     if(p){
       all.push([p.lat,p.lon]);
@@ -211,6 +211,28 @@ function etaPanel(ep){
 const ST_LABEL={'At POL':'At loading port','IN_TRANSIT':'In transit'};const stLabel=s=>ST_LABEL[s]||s;
 
 
+/* ---------- a shipment's full route, leg by leg: sailed legs solid, legs still to sail dashed ---------- */
+const ROUTE_PAL=['#0284c7','#e8590c','#7c3aed','#0b6b5d','#c2255c','#2f9e44'];
+function legLines(b,col,{w=3,op=.9}={},layer){
+  const r=b.route||[],legs=(b.legs||[]).filter(l=>l.i1!=null);if(r.length<2)return;
+  if(!legs.length){L.polyline(r,{color:col,weight:w,dashArray:'6 8',opacity:op}).addTo(layer);return}
+  const pos=b.position||b.vessel_live,cur=legs.findIndex(l=>!l.done);
+  legs.forEach((l,i)=>{let pts=r.slice(l.i0,l.i1+1);if(pts.length<2)return;
+    if(i===cur&&pos&&pos.lat!=null){                                 // the leg being sailed: solid up to the ship, dashed after it
+      let k=0,best=1e9;pts.forEach((p,j)=>{const d=(p[0]-pos.lat)**2+(p[1]-pos.lon)**2;if(d<best){best=d;k=j}});
+      if(best<25){const here=[pos.lat,pos.lon];
+        L.polyline([...pts.slice(0,k+1),here],{color:col,weight:w+1,opacity:op}).addTo(layer);
+        pts=[here,...pts.slice(k+1)];if(pts.length<2)return}}
+    L.polyline(pts,{color:col,weight:l.done?w+1:w,dashArray:l.done?null:'6 8',opacity:op}).addTo(layer)
+      .bindTooltip(`<b class="mono">${esc(b.booking_no)}</b> &middot; leg ${i+1} of ${legs.length}<br>${esc(l.from)} &rarr; ${esc(l.to)}<br>${l.vessel?esc(l.vessel+' '+(l.voyage||'')):'Ship not named yet'} &middot; ${l.done?'sailed':'still to sail'}`,{sticky:true})});
+}
+/* "1. Haldia → Colombo · ORCHARD STAR ✓" for every leg, the current one marked */
+function legList(b,col){
+  const legs=b.legs||[];if(!legs.length)return '';
+  const cur=legs.findIndex(l=>!l.done);
+  return `<div class="leglist">${col?`<i class="sw" style="background:${col}"></i>`:''}<b>Full route</b>${legs.map((l,i)=>`<div class="${l.done?'dn':i===cur?'cur':''}">${i+1}. ${esc(l.from)} &rarr; ${esc(l.to)} <span class="muted">&middot; ${esc(l.vessel||'ship not named yet')}</span>${l.done?' &#10003;':i===cur?' <em>now</em>':''}</div>`).join('')}</div>`;
+}
+
 /* ---------- fleet map: many shipments, one clear picture ---------- */
 const STC={'Mid Sea':'#0284c7','Transshipment':'#7c3aed','At POD':'#16a34a','Not started':'#8a94a6','Delivered':'#0b6b5d','By Rail':'#0284c7'};
 const stColor=b=>STC[b.status]||'#0ea5e9';
@@ -219,20 +241,21 @@ function fleetIcon(h,col,label,est,n,sev){
   const nm=esc((label||'').length>20?label.slice(0,19)+'.':label||'');
   return L.divIcon({className:'shipmk',iconSize:[30,30],iconAnchor:[15,15],html:`<svg class="ship${est?' est':''}${sev?' sev-'+sev:''}" viewBox="0 0 24 24" style="transform:rotate(${h||0}deg)"><path d="M12 1 L19 21 L12 17 L5 21 Z" fill="${col}" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="shiplbl" style="border-color:${col}">${nm}${n>1?' <em>x'+n+'</em>':''}</span>`});
 }
-function drawFleet(m,bookings,{onOpen,fit,prev}){
-  const all=[],ships={};let sel=null;
+function drawFleet(m,bookings,{onOpen,fit,prev,allRoutes}){
+  const all=[],ships={};let sel=[];                                  // selected shipment ids, in popup order
   const lay={routes:L.layerGroup().addTo(m),ports:L.layerGroup().addTo(m),ships:L.layerGroup().addTo(m)};
   const items=bookings.filter(Boolean);
   const draw=()=>{
     lay.routes.clearLayers();
     items.forEach(b=>{
-      const mine=sel===b.id,dim=sel!=null&&!mine,c=stColor(b);
-      if(!mine&&isDone(b))return;                                   // arrived: no route line unless you pick it
-      if(b.route&&b.route.length>1)L.polyline(b.route,{color:c,weight:mine?4:2,dashArray:'6 8',opacity:dim?.12:mine?.95:.5}).addTo(lay.routes);
+      const k=sel.indexOf(b.id),mine=k>=0,dim=sel.length&&!mine;
+      if(!mine&&!allRoutes&&isDone(b))return;                        // arrived: no route line unless you pick it or ask for all routes
+      const c=mine&&sel.length>1?ROUTE_PAL[k%ROUTE_PAL.length]:stColor(b);
+      legLines(b,c,{w:mine?4:2,op:dim?.12:mine?.95:.55},lay.routes);
       const real=b.trail&&b.trail.length>1,done=real?b.trail.map(t=>[t[0],t[1]]):b.route_done;
       if(done&&done.length>1)L.polyline(done,{color:c,weight:mine?5:3,opacity:dim?.15:.9}).addTo(lay.routes);
     });
-    $$('.shipmk',m.getContainer()).forEach(e=>e.classList.toggle('dim',sel!=null&&e.dataset.ids&&!e.dataset.ids.split(',').includes(String(sel))));
+    $$('.shipmk',m.getContainer()).forEach(e=>e.classList.toggle('dim',!!sel.length&&!!e.dataset.ids&&!e.dataset.ids.split(',').some(i=>sel.includes(+i))));
   };
   // ports: one marker per place
   const ports=new Map();
@@ -254,18 +277,18 @@ function drawFleet(m,bookings,{onOpen,fit,prev}){
   const tail=b=>`<br>ETA at destination (line) ${fd(b.eta)}`+(onOpen?`<br><a href="#/shipments/${b.id}">Open shipment</a>`:'');
   groups.forEach(g=>{
     const b=g.list[0],pos=g.pos,col=g.old?'#94a3b8':stColor(b);all.push([pos.lat,pos.lon]);
-    const body=g.list.map(x=>`<b>${esc(x.vessel||'Vessel')} ${esc(x.voyage||'')}</b> <span class="pill ${statusClass(x.status)}">${esc(stLabel(x.status))}</span><br>${x.issues?`<span class="tag ${x.issues.crit?'crit':'warn'}">${x.issues.crit+x.issues.warn} problem${x.issues.crit+x.issues.warn===1?'':'s'}</span> ${esc(x.issues.top)}<br>`:''}Shipment <span class="mono">${esc(x.booking_no)}</span> &middot; ${(x.containers||[]).length} containers<br>${esc(x.pol||'')} &rarr; ${esc(x.pod||'')}<br>`+
+    const body=g.list.map((x,xi)=>`<b>${esc(x.vessel||'Vessel')} ${esc(x.voyage||'')}</b> <span class="pill ${statusClass(x.status)}">${esc(stLabel(x.status))}</span><br>${x.issues?`<span class="tag ${x.issues.crit?'crit':'warn'}">${x.issues.crit+x.issues.warn} problem${x.issues.crit+x.issues.warn===1?'':'s'}</span> ${esc(x.issues.top)}<br>`:''}Shipment <span class="mono">${esc(x.booking_no)}</span> &middot; ${(x.containers||[]).length} containers<br>${esc(x.pol||'')} &rarr; ${esc(x.pod||'')}<br>${legList(x,g.list.length>1?ROUTE_PAL[xi%ROUTE_PAL.length]:'')}`+
       (x.position?(g.real?shipFacts(x.position):(x.position.leg?esc(x.position.leg)+'<br>':'')+'<b style="color:#bd7300">Estimated position</b> (from sailing time and route)'+(x.position.progress!=null?'<br>'+Math.round(x.position.progress*100)+'% of this leg &middot; about '+num(x.position.nm_left)+' nm to go':''))
         :'<b style="color:#bd7300">Last heard '+ageTxt(x.vessel_live.age_h)+' ago</b><br>'+shipFacts(x.vessel_live))+tail(x)).join('<hr style="border:0;border-top:1px solid #e4e8f2;margin:8px 0">');
     const mk=L.marker([pos.lat,pos.lon],{icon:fleetIcon(pos.heading!=null?pos.heading:pos.course,col,b.vessel||b.booking_no,!g.real,g.list.length,g.list.some(x=>x.issues&&x.issues.crit)?'crit':g.list.some(x=>x.issues)?'warn':''),zIndexOffset:1000}).addTo(lay.ships).bindPopup(body,{maxWidth:300});
     mk.on('add',()=>{if(mk._icon)mk._icon.dataset.ids=g.list.map(x=>x.id).join(',')});
-    mk.on('click',()=>{sel=b.id;draw()});
+    mk.on('click',()=>{sel=g.list.map(x=>x.id);draw()});           // every shipment on this ship shows its full route
     g.list.forEach(x=>ships[x.id]=mk);
   });
-  m.on('popupclose',()=>{sel=null;draw()});
+  m.on('popupclose',()=>{sel=[];draw()});
   const zl=()=>m.getContainer().classList.toggle('z4',m.getZoom()>=4);m.on('zoomend',zl);zl();
   if(prev)m.setView(prev.c,prev.z);else if(all.length&&fit)m.fitBounds(all,{padding:[40,40],maxZoom:6});
   draw();
-  m.select=id=>{sel=id;draw()};
+  m.select=id=>{sel=id==null?[]:[id];draw()};
   return ships;
 }

@@ -42,18 +42,21 @@ page(/^#\/map$/,'map',async quiet=>{
     <div class="grid2" style="grid-template-columns:300px 1fr;align-items:start"><div class="card maplist" id="mlist">${mp.bookings.map(b=>`<div data-b="${b.id}"><span class="mono">${esc(b.booking_no)}</span> <span class="pill ${statusClass(b.status)}">${esc(b.status||'')}</span><span class="sub">${esc(b.pol||'')} &rarr; ${esc(b.pod||'')}</span><span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')} &middot; ETA ${fd(b.eta)}</span>
       <span class="sub">${b.position?(b.position.source==='ais'?srcName(b.position.src)+', '+ageTxt(b.position.age_h)+' old':'Estimated position')+(b.position.nm_left?', '+num(b.position.nm_left)+' nm to go':''):b.vessel_live?'Last heard '+ageTxt(b.vessel_live.age_h)+' ago':'Not at sea'}</span></div>`).join('')||'<div class="empty">No shipments yet</div>'}</div>
       <div class="card" style="margin:0"><div class="mapbox tall" id="bigmap"></div><div class="mapnote">${mapLegend(est)}</div></div></div>`);
-  let m=null,flt='all';
+  let m=null,flt='all',full=localStorage.getItem('mapFullRoutes')==='1';
   const stOf=b=>b.status||'Not started',kinds=[...new Set(mp.bookings.map(stOf))];
   const paint=keep=>{
     const list=mp.bookings.filter(b=>flt==='all'||(flt==='crit'?!!(b.issues&&b.issues.crit):flt==='warn'?!!(b.issues&&!b.issues.crit):stOf(b)===flt));
-    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],['crit','Critical ('+mp.bookings.filter(b=>b.issues&&b.issues.crit).length+')','#d92d20'],['warn','Warnings only ('+mp.bookings.filter(b=>b.issues&&!b.issues.crit).length+')','#b85f06'],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0284c7'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('');
+    $('#mchips').innerHTML=[['all','All ('+mp.bookings.length+')',null],['crit','Critical ('+mp.bookings.filter(b=>b.issues&&b.issues.crit).length+')','#d92d20'],['warn','Warnings only ('+mp.bookings.filter(b=>b.issues&&!b.issues.crit).length+')','#b85f06'],...kinds.map(k=>[k,stLabel(k)+' ('+mp.bookings.filter(b=>stOf(b)===k).length+')',STC[k]||'#0284c7'])].map(([k,l,c])=>`<button class="chip ${flt===k?'on':''}" data-f="${esc(k)}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('')+
+      `<span class="grow"></span><button class="chip ${full?'on':''}" id="mfull" title="Draw every shipment's whole route, port by port, including shipments that have arrived">Show all full routes</button>`;
     $$('#mchips [data-f]').forEach(c=>c.onclick=()=>{flt=c.dataset.f;paint(false)});
+    $('#mfull').onclick=()=>{full=!full;localStorage.setItem('mapFullRoutes',full?'1':'0');paint(true)};
     $$('#mlist [data-b]').forEach(r=>r.style.display=list.some(b=>b.id==r.dataset.b)?'':'none');
-    m=drawMap($('#bigmap'),list,{keep,key:'big'});
+    m=drawMap($('#bigmap'),list,{keep,key:'big',allRoutes:full});
   };
   paint(true);
   $$('#mlist [data-b]').forEach(r=>r.onclick=()=>{const b=mp.bookings.find(x=>x.id==r.dataset.b);if(!m||!b)return;
-    if(b.position){m.flyTo([b.position.lat,b.position.lon],5);const s=m.ships&&m.ships[b.id];if(s)s.openPopup()}else if(b.route.length)m.fitBounds(b.route,{padding:[40,40]})});
+    if(m.select)m.select(b.id);
+    if(b.route&&b.route.length>1)m.fitBounds(b.route,{padding:[40,40]});else if(b.position)m.flyTo([b.position.lat,b.position.lon],5)});
 });
 
 /* ---------------- Alerts ---------------- */

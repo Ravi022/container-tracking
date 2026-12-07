@@ -144,12 +144,20 @@ def _bearing(a, b) -> float:
     return (math.degrees(math.atan2(y, x)) + 360) % 360
 
 
+# One short name per port on the map, whatever spelling the line used ("Kolkata Port Trust; Mhc", "Cat Lai Tml")
+STOP_NAMES = {"INCCU": "Kolkata", "INHAL": "Haldia", "INHDA": "Haldia", "MYPKG": "Port Klang", "VNCLI": "Ho Chi Minh (Cat Lai)",
+              "VNPAP": "Phuoc An", "VNCMP": "Cai Mep", "LKCMB": "Colombo", "GBSOU": "Southampton", "GHTEM": "Tema", "GHTMA": "Tema",
+              "JPMUR": "Muroran"}
+
+
 def _stops(events: List[dict]) -> List[dict]:
     """Ports the cargo has visited or will visit, in order, with one entry per port visit."""
     stops: List[dict] = []
     for e in sorted(events, key=lambda e: e["ts"]):
         if e["lat"] is None or e["lon"] is None or e["type"] in ("EMPTY_OUT", "EMPTY_IN", "PLANT_GATE_IN", "PLANT_DISPATCH"):
             continue                                  # empty-box depots and the plant are not port calls
+        if e["type"] == "OTHER" and e.get("source") == "ais":
+            continue                                  # a ship's position at sea is not a port call
         key = e["locode"] or e["location"]
         if stops and stops[-1]["key"] == key and stops[-1]["planned"] == bool(e["planned"]):
             stops[-1]["last"] = e["ts"]
@@ -158,11 +166,22 @@ def _stops(events: List[dict]) -> List[dict]:
             if not e["planned"]:
                 stops[-1].update(planned=False, last=e["ts"])
             continue
-        stops.append({"key": key, "name": tidy_port(e["location"]), "lat": e["lat"], "lon": e["lon"], "planned": bool(e["planned"]),
+        stops.append({"key": key, "name": STOP_NAMES.get((e["locode"] or "").upper()) or tidy_port(e["location"]), "lat": e["lat"], "lon": e["lon"], "planned": bool(e["planned"]),
                       "first": e["ts"], "last": e["ts"], "types": []})
     for s in stops:
         s["types"] = sorted({e["type"] for e in events if (e["locode"] or e["location"]) == s["key"]})
     return stops
+
+
+def _leg_ship(events: List[dict], x: dict, y: dict):
+    """The ship that sails from stop x to stop y: the one it was loaded on / departed with at x, else the one it arrived on at y."""
+    def pick(stop, kinds):
+        for e in sorted(events, key=lambda e: e["ts"]):
+            if (e["locode"] or e["location"]) == stop["key"] and stop["first"] <= e["ts"] <= stop["last"] \
+                    and e["type"].split("_")[0] in kinds and (e.get("vessel") or "").strip():
+                return e["vessel"].strip(), (e.get("voyage") or "").strip()
+        return None
+    return pick(x, ("LOADED", "DEPARTED")) or pick(y, ("ARRIVED", "DISCHARGED")) or (None, None)
 
 
 def build_booking_map(b: dict, events: List[dict], vessel: Optional[dict], vendor_route: Optional[dict],
@@ -186,10 +205,13 @@ def build_booking_map(b: dict, events: List[dict], vessel: Optional[dict], vendo
     legs = []
     for x, y in zip(stops, stops[1:]):
         pts = sea_route((x["lat"], x["lon"]), (y["lat"], y["lon"]), avoid_red_sea)
+        i0 = max(len(full) - 1, 0)
         # departing time of the leg = last event at x, arrival = first event at y
+        vsl, voy = _leg_ship(events, x, y)
         legs.append({"from": x["name"], "to": y["name"], "pts": pts, "t0": x["last"], "t1": y["first"],
-                     "done": not y["planned"], "nm": round(length_nm(pts))})
+                     "done": not y["planned"], "nm": round(length_nm(pts)), "vessel": vsl, "voyage": voy})
         full += pts if not full else pts[1:]
+        legs[-1]["i0"], legs[-1]["i1"] = i0, len(full) - 1     # where this leg sits in "route"
     out["route"] = [[round(p[0], 4), round(p[1], 4)] for p in full]
     out["legs"] = [{k: (v if k != "pts" else None) for k, v in l.items() if k != "pts"} for l in legs]
     now_s = iso(now)

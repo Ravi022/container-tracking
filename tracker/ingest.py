@@ -158,5 +158,7 @@ def sync(conn, provider: TrackingProvider, now: datetime = None, only: int = Non
             continue
         stats["synced"] += 1
         _store(conn, b, res, provider, now)
+    from .db import fill_event_coords
+    fill_event_coords(conn)                                # ports sent without coordinates still go on the map
     conn.commit()
     return stats

@@ -238,6 +238,34 @@ def parse(s: Optional[str]) -> Optional[datetime]:
 PORT_ALIASES = {"HALDIA PORT": "Haldia", "CAT LAI PORT HOCHIMINH": "Ho Chi Minh (Cat Lai)", "UMM QASR PORT": "Umm Qasr"}
 
 
+# Places the lines name in their own way, mapped to one UN/LOCODE, so events without coordinates can still be put on the map.
+EVENT_PORT_CODES = {"HALDIA PORT": "INHAL", "HALDIA": "INHAL", "COLOMBO": "LKCMB", "KOLKATA PORT TRUST; MHC": "INCCU",
+                    "CAT LAI PORT HOCHIMINH": "VNCLI", "CAT LAI TML": "VNCLI", "PORT KLANG NORTH PORT": "MYPKG",
+                    "PORT KLANG NORTH PORT - CT1": "MYPKG", "PHUOC AN PORT": "VNPAP", "CAI MEP": "VNCMP", "SOUTHAMPTON": "GBSOU",
+                    "TEMA": "GHTEM"}
+LOCODE_SAME = {"INHDA": "INHAL", "GHTMA": "GHTEM"}       # two codes in use for one port
+# Port coordinates for ports the vendor sends without them (public port positions, to about 1 km)
+PORT_XY = {"VNCLI": (10.7590, 106.7880), "VNCMP": (10.5340, 107.0270), "VNPAP": (10.6290, 107.0200), "GHTEM": (5.6330, 0.0170),
+           "IDDUM": (1.6850, 101.4500), "KRYOS": (34.7400, 127.7400), "JPMUR": (42.3450, 140.9650)}
+
+
+def fill_event_coords(conn) -> int:
+    """Give map coordinates to events that came without them, from the port's code or a known name. Returns rows fixed."""
+    xy = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT locode, lat, lon FROM ports WHERE lat IS NOT NULL AND lon IS NOT NULL")}
+    xy.update({k: v for k, v in PORT_XY.items() if k not in xy})
+    n = 0
+    for r in conn.execute("SELECT DISTINCT location, locode FROM events WHERE lat IS NULL OR lon IS NULL").fetchall():
+        loc, code = r[0], r[1]
+        key = " ".join(str(loc or "").split()).upper()
+        c = LOCODE_SAME.get((code or "").upper(), (code or "").upper()) or EVENT_PORT_CODES.get(key)
+        if not c or c not in xy:
+            continue
+        cur = conn.execute("UPDATE events SET lat=?, lon=?, locode=COALESCE(NULLIF(locode,''),?) WHERE (lat IS NULL OR lon IS NULL)"
+                           " AND location IS ? AND locode IS ?", (xy[c][0], xy[c][1], c, loc, code))
+        n += cur.rowcount
+    return n
+
+
 def tidy_port(name):
     """One spelling per port: lines send 'HALDIA PORT' or 'SOUTHAMPTON' where others send 'Haldia' or 'Southampton'."""
     if not name:
