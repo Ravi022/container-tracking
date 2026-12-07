@@ -23,7 +23,7 @@ def compute(conn, now: datetime) -> Dict:
     weeks: Dict[str, int] = defaultdict(int)
     slip_buckets = {"On plan": 0, "Late 2-4 days": 0, "Late 5+ days": 0, "Early": 0}
     for b in bookings:
-        n = b["n_containers"] or 1
+        n = (b["n_containers"] if b["n_containers"] is not None else 1)
         L = by_line[b["liner"] or "Unknown"]
         L["bookings"] += 1
         L["containers"] += n
@@ -72,4 +72,4 @@ def compute(conn, now: datetime) -> Dict:
             "hub_dwell": sorted(({"hub": k, "visits": len(v), "avg_days": round(mean(v), 1), "max_days": round(max(v), 1)} for k, v in dwell.items()),
                                 key=lambda x: -x["avg_days"]),
             "alerts_by_rule": rules,
-            "totals": {"bookings": len(bookings), "containers": sum(b["n_containers"] or 1 for b in bookings)}}
+            "totals": {"bookings": len(bookings), "containers": sum((b["n_containers"] if b["n_containers"] is not None else 1) for b in bookings)}}

@@ -43,6 +43,29 @@ def _convert(kind, value):
         raise ActionError("'%s' is not a valid value" % value)
 
 
+VESSEL_ONLY = "VSSL"      # scac of a vessel-only shipment: no booking at a line, only the ship is tracked (no vendor calls)
+
+
+def add_vessel_shipment(conn, cfg: Dict, data: Dict) -> Dict:
+    """Track a ship without a container booking (bulk or break-bulk cargo). The ship's AIS is the only data source."""
+    from . import vesselids
+    name = str(data.get("name") or "").strip().upper()
+    imo, mmsi = str(data.get("imo") or "").strip(), str(data.get("mmsi") or "").strip()
+    if not name:
+        raise ActionError("Ship name is required")
+    if conn.execute("SELECT 1 FROM bookings WHERE booking_no=?", (name,)).fetchone():
+        raise ActionError("%s is already tracked" % name)
+    saved = vesselids.save(conn, cfg, name, imo, mmsi, verify=bool(data.get("verify")))
+    now = iso(datetime.now())
+    cur = conn.execute(
+        "INSERT INTO bookings(booking_no, liner, scac, pol, pod, n_containers, flow, status, status_source, vessel, vessel_imo, remark1, updated_at)"
+        " VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?)",
+        (name, "VESSEL ONLY", VESSEL_ONLY, (data.get("pol") or "").strip() or None, (data.get("pod") or "").strip() or None,
+         data.get("flow") or "Export", "Mid Sea", "ais", name, saved["imo"], "Vessel-only shipment (no booking)", now))
+    conn.commit()
+    return {"ok": True, "id": cur.lastrowid, "name": name, "imo": saved["imo"], "mmsi": saved["mmsi"]}
+
+
 def add_booking(conn, cfg: Dict, data: Dict) -> int:
     no = str(data.get("booking_no") or "").strip()
     if not no:

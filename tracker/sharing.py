@@ -40,7 +40,7 @@ def groups(conn, by: str, now: Optional[datetime] = None) -> List[Dict]:
         v = _gvalue(b, by)
         g = res.setdefault(v, {"by": by, "value": v, "name": v or "(not set)", "shipments": [], "containers": 0, "at_sea": 0,
                                "arrived": 0, "not_sailed": 0, "etas": []})
-        n = b["n_containers"] or 1
+        n = (b["n_containers"] if b["n_containers"] is not None else 1)
         g["shipments"].append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"],
                                "status": b["status"], "eta": b["eta_pod"], "containers": n, "closed": bool(b["closed"])})
         g["containers"] += n
@@ -155,7 +155,7 @@ def public_shipment(conn, b: dict, show_map: bool, now: datetime) -> Dict:
     boxes = [r["container_no"] for r in conn.execute("SELECT container_no FROM containers WHERE booking_id=? ORDER BY container_no", (b["id"],))]
     out = {"booking_no": b["booking_no"], "bl_no": b["bl_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"],
            "status": b["status"] or "Not started", "sailed": b["etd_pol"] if b["status"] in ("Mid Sea", "Transshipment", "At POD", "Delivered") else None,
-           "eta": best["eta"], "vessel": b["vessel"], "voyage": b["voyage"], "containers": boxes, "n_containers": len(boxes) or b["n_containers"] or 1,
+           "eta": best["eta"], "vessel": b["vessel"], "voyage": b["voyage"], "containers": boxes, "n_containers": len(boxes) or (b["n_containers"] if b["n_containers"] is not None else 1),
            "stops": stops, "position": None, "updated": b["last_sync"]}
     if show_map and v and v.get("lat") is not None and v.get("position_ts"):
         fix = parse(v["position_ts"])

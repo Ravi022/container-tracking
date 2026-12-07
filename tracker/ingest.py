@@ -145,6 +145,8 @@ def sync(conn, provider: TrackingProvider, now: datetime = None, only: int = Non
     stats = {"synced": 0, "not_found": 0, "errors": 0}
     q, args = ("SELECT * FROM bookings WHERE id=?", (only,)) if only else ("SELECT * FROM bookings WHERE closed=0", ())
     for b in conn.execute(q, args).fetchall():
+        if b["scac"] == "VSSL":
+            continue                    # vessel-only shipment: nothing to ask the container vendor
         try:
             res = provider.fetch(_reference(conn, b), now)
         except ProviderError as e:

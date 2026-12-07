@@ -25,7 +25,7 @@ function bindAlerts(list,after){
 /* ---------------- Overview ---------------- */
 page(/^#\/?$/,'overview',async quiet=>{
   const [sum,bk,al,mp]=await Promise.all([api('/api/summary'),api('/api/bookings'),api('/api/alerts'),api('/api/map')]);
-  const open=bk.filter(b=>!b.closed),cnt=b=>b.n_containers||b.known_containers||1;
+  const open=bk.filter(b=>!b.closed),cnt=b=>b.scac==='VSSL'?0:(b.n_containers||b.known_containers||1);
   const by=s=>open.filter(b=>b.status===s).reduce((n,b)=>n+cnt(b),0);
   const need=al.filter(a=>!a.ack_at);
   const IC={box:'<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',ship:'<path d="M2 18c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0"/><path d="M4 14l2-7h12l2 7z"/><path d="M12 7V3"/>',hub:'<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>',pin:'<path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',bell:'<path d="M6 17V11a6 6 0 0112 0v6l2 2H4z"/><path d="M10 21h4"/>'};
@@ -77,11 +77,11 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
     rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
     const th=(key,label)=>`<th class="sortable" data-sort="${key}">${label}${SH.sort===key?(SH.dir>0?' &#9650;':' &#9660;'):''}</th>`;
     $('#shbody').innerHTML=rows.map(b=>`<tr class="click ${b.closed?'closed':''}" data-go="${b.id}"><td><span class="mono">${esc(b.booking_no)}</span><span class="sub">${b.bl_no?'B/L '+esc(b.bl_no):''}</span></td>
-      <td><b>${b.n_containers||b.known_containers||1}</b></td>
+      <td><b>${b.scac==='VSSL'?'&ndash;':(b.n_containers||b.known_containers||1)}</b></td>
       <td>${esc(b.pol||'?')}</td>
       <td>${esc(b.pod||'?')}<span class="sub">${b.hub?'via '+esc(b.hub):esc(b.country||'')}</span></td>
       <td>${esc(b.liner||'')}<span class="sub">${esc(b.vessel||'')} ${esc(b.voyage||'')}</span>${b.ship_missing?'<span class="tag warn" title="Add this ship IMO and MMSI on the Vessels page">needs ship number</span>':''}</td>
-      <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
+      <td><span class="pill ${b.closed?'':health(b)==='ok'?statusClass(b.status):health(b)}">${esc(b.closed?'Tracking stopped':stLabel(b.status)||'Not started')}</span>${b.scac==='VSSL'?'<span class="sub">Vessel only (AIS)</span>':!b.provider_ref?'<span class="sub">Not at vendor yet</span>':''}</td>
       <td>${fd(b.etd_pol)}</td><td>${fd(b.eta_pod)}<span class="sub">${slipTag(b)}</span></td>
       <td>${b.open_alerts?`<span class="tag ${health(b)}">${b.open_alerts}</span>`:'<span class="muted">None</span>'}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">No shipments match. <a href="#/add">Add or import shipments</a></td></tr>';
     $('#shcount').textContent=rows.length+' of '+bk.length+' shipments';

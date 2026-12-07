@@ -79,7 +79,7 @@ def _html_alerts(rows, heading: str, intro: str) -> str:
             "<div style='font-weight:600;font-size:15px;margin:3px 0'>%s</div>"
             "<div style='color:#333'>%s</div>%s"
             "<div style='margin-top:4px;color:#1f4fd8'>Next step: %s</div></td></tr>" % (
-                c, escape(a["booking_no"]), escape(_route(a)), escape(a["liner"] or ""), a["n_containers"] or 1,
+                c, escape(a["booking_no"]), escape(_route(a)), escape(a["liner"] or ""), (a["n_containers"] if a["n_containers"] is not None else 1),
                 escape(a["title"]), escape(a["detail"] or ""), exp, escape(a["action"] or "")))
     return ("<div style='font-family:Segoe UI,Arial,sans-serif;max-width:720px;color:#0f1a2b'>"
             "<h2 style='margin:0 0 4px'>%s</h2><p style='color:#5a6678;margin:0 0 14px'>%s</p>"

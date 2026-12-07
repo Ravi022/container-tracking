@@ -38,7 +38,7 @@ def delays(conn, now: datetime, min_days: float = 0.0) -> List[Dict]:
         if not steps and not moved:
             continue                                 # the ETA never moved: not a delay
         out.append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"],
-                    "containers": b["n_containers"] or 1, "status": b["status"], "first_eta": first, "eta": b["eta_pod"],
+                    "containers": (b["n_containers"] if b["n_containers"] is not None else 1), "status": b["status"], "first_eta": first, "eta": b["eta_pod"],
                     "moved_days": moved, "changes": len(steps), "history": steps,
                     "points": ([{"t": first, "eta": first}] if first else []) + [{"t": s["seen_at"], "eta": s["eta"]} for s in steps]})
     return sorted(out, key=lambda x: -x["moved_days"])
@@ -90,7 +90,7 @@ def calendar(conn, month: str, now: datetime) -> Dict:
         e = parse(b["eta_pod"])
         if e and e.year == y and e.month == m:
             days[e.strftime("%Y-%m-%d")].append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"], "vessel": b["vessel"],
-                                                 "status": b["status"], "containers": b["n_containers"] or 1, "arrived": b["status"] in ARRIVED_STATES or bool(b["closed"])})
+                                                 "status": b["status"], "containers": (b["n_containers"] if b["n_containers"] is not None else 1), "arrived": b["status"] in ARRIVED_STATES or bool(b["closed"])})
     return {"month": "%04d-%02d" % (y, m), "first_weekday": first.weekday(), "days_in_month": last, "today": now.strftime("%Y-%m-%d"),
             "days": days, "total_shipments": sum(len(v) for v in days.values()), "total_containers": sum(x["containers"] for v in days.values() for x in v)}
 
@@ -125,7 +125,7 @@ def at_transshipment(conn, now: datetime, th: Dict = None) -> List[Dict]:
                 else "warn" if days >= t["hub_wait_warn"] else "ok")
         eta = parse(b["eta_pod"])
         out.append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "hub": hub or "not reported", "pod": b["pod"],
-                    "vessel": b["vessel"], "containers": b["n_containers"] or 1, "since": since, "days": days, "eta": b["eta_pod"],
+                    "vessel": b["vessel"], "containers": (b["n_containers"] if b["n_containers"] is not None else 1), "since": since, "days": days, "eta": b["eta_pod"],
                     "eta_passed": bool(eta and eta < now), "flag": flag, "moved_on": moved_on})
     return sorted(out, key=lambda x: -(x["days"] if x["days"] is not None else -1))
 
@@ -137,7 +137,7 @@ def summary(conn, now: datetime, th: Dict = None) -> Dict:
     for b in open_b:
         s = status[b["status"] or "Not started"]
         s["shipments"] += 1
-        s["containers"] += b["n_containers"] or 1
+        s["containers"] += (b["n_containers"] if b["n_containers"] is not None else 1)
     urgent = [dict(r) for r in conn.execute(
         "SELECT a.id, a.severity, a.title, a.detail, a.action, a.created_at, a.rule, b.booking_no, b.pol, b.pod, b.liner, b.n_containers containers FROM alerts a"
         " JOIN bookings b ON b.id=a.booking_id WHERE a.status IN ('new','sent') AND a.rule NOT IN ('arrival')"
@@ -149,10 +149,10 @@ def summary(conn, now: datetime, th: Dict = None) -> Dict:
         e = parse(b["eta_pod"])
         if e and now - timedelta(days=1) <= e <= now + timedelta(days=14) and b["status"] not in ARRIVED_STATES:
             soon.append({"booking_no": b["booking_no"], "pol": b["pol"], "pod": b["pod"], "liner": b["liner"], "vessel": b["vessel"], "eta": b["eta_pod"],
-                         "containers": b["n_containers"] or 1, "days": round((e - now).total_seconds() / 86400, 1)})
+                         "containers": (b["n_containers"] if b["n_containers"] is not None else 1), "days": round((e - now).total_seconds() / 86400, 1)})
     soon.sort(key=lambda x: x["eta"])
     late = [d for d in delays(conn, now, 2) if d["moved_days"] > 0][:5]     # later than first promised only; earlier is not a delay
-    return {"generated_at": now.strftime("%Y-%m-%d %H:%M"), "shipments": len(open_b), "containers": sum(b["n_containers"] or 1 for b in open_b),
+    return {"generated_at": now.strftime("%Y-%m-%d %H:%M"), "shipments": len(open_b), "containers": sum((b["n_containers"] if b["n_containers"] is not None else 1) for b in open_b),
             "by_status": sorted(({"status": k, **v} for k, v in status.items()), key=lambda x: -x["containers"]),
             "critical": crit, "warnings": warn, "urgent": urgent, "arrivals": soon[:8], "arrivals_14d_containers": sum(x["containers"] for x in soon),
             "transshipment": at_transshipment(conn, now, th),

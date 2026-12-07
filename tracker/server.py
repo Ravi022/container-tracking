@@ -232,6 +232,8 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
             if path == "/api/sync":
                 only = int(d["booking_id"]) if d.get("booking_id") else None
                 return self._json({"started": start_sync(db_path, cfg, only), "job": JOB})
+            if path == "/api/vessels/track":
+                return self._json(actions.add_vessel_shipment(conn, cfg, d))
             if path == "/api/vessels/refresh":
                 return self._json(_refresh_vessels(conn, cfg, db_path))
             if path == "/api/vessels/poll":
