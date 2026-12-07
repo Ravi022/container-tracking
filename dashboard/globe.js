@@ -84,7 +84,7 @@ page(/^#\/globe$/,'globe',async quiet=>{
     const etaD=bk.eta_pod&&bk.eta_pod_original?days(bk.eta_pod,bk.eta_pod_original):null;
     let h=`<div class="jhead"><div class="jk"><span>ETA now</span><b>${fdy(bk.eta_pod)}</b></div><div class="jk"><span>Original ETA</span><b>${fdy(bk.eta_pod_original)}</b></div><div class="jk"><span>Delay</span><b class="${dcls(etaD)}">${dlabel(etaD)}</b></div></div><div class="jsec">Route and transshipment</div><ol class="jr">`;
     pcs.forEach((pc,i)=>{
-      const planned=pc.line_arrival_expected&&pc.line_departure_expected?Math.round((dt(pc.line_departure_expected)-dt(pc.line_arrival_expected))/864e4*10)/10:null;
+      const planned=pc.line_arrival_expected&&pc.line_departure_expected?Math.round((dt(pc.line_departure_expected)-dt(pc.line_arrival_expected))/864e5*10)/10:null;
       const actual=stayD(pc.hours_in_port),late=planned!=null&&actual!=null?Math.round((actual-planned)*10)/10:null;
       const st=pc.state==='in_port'?'now':pc.state==='expected'?'next':'done';
       const arr=pc.line_arrived||pc.ais_first_near,dep=pc.line_departed||pc.ais_departed;
