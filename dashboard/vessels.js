@@ -113,6 +113,7 @@ function quotaCard(a){
 page(/^#\/vessels$/,'vessels',async quiet=>{
   const [r,cmp,ms]=await Promise.all([api('/api/vessels'),api('/api/eta-compare'),api('/api/vessels/missing')]);const vs=r.vessels;
   const act=vs.filter(v=>v.active),oth=vs.filter(v=>!v.active&&v.lat!=null);
+  const vesLast=Object.values((r.api||{}).last_poll||{}).sort().pop()||null;   // newest Zylalabs poll of any ship
   const row=v=>`<tr><td><b>${esc(v.name)}</b><span class="sub mono">IMO ${esc(v.imo)}</span></td><td>${v.bookings.map(x=>`<span class="mono">${esc(x)}</span>`).join('<br>')||'<span class="muted">none open</span>'}</td>
     <td>${v.lat!=null?`<span class="tag ${ageClass(v.age_h)}">${ageTxt(v.age_h)} ago</span><span class="sub">${esc(srcName(v.pos_src))}</span>`:'<span class="muted">No position</span>'}</td>
     <td>${v.lat!=null?v.lat.toFixed(2)+', '+v.lon.toFixed(2)+'<span class="sub">'+esc(v.zone||'')+'</span>':''}</td>
@@ -121,7 +122,7 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${v.distance_remaining!=null?num(v.distance_remaining)+' nm':''}</td><td>${esc(v.last_port||'')}<span class="sub">${v.last_departed?'left '+fdt(v.last_departed):''}</span></td>
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
-  setView(`<div class="bar" style="justify-content:space-between"><h2 class="pg" style="margin:0">Vessels</h2><button class="btn pri" id="vesRefresh" title="Fetch the latest position of every ship now. Uses one Zylalabs credit per ship.">Refresh vessels</button></div><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
+  setView(`<div class="bar" style="justify-content:space-between"><h2 class="pg" style="margin:0">Vessels</h2><div style="display:flex;align-items:center;gap:12px"><span class="muted" id="vesUpd" title="${vesLast?esc(fdt(vesLast)):''}">${vesLast?'Last updated '+ago(vesLast)+' &middot; '+fdt(vesLast):'Not refreshed yet'}</span><button class="btn pri" id="vesRefresh" title="Fetch the latest position of every ship now. Uses one Zylalabs credit per ship.">Refresh vessels</button></div></div><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
     ${missingCard(ms.ships,ms.auto)}${quotaCard(r.api)}${etaCompareCard(cmp)}
     <div class="card"><h3>Ships carrying open shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
     ${oth.length?`<div class="card"><h3>Other ships seen before (${oth.length})</h3><div class="wrap"><table>${head}<tbody>${oth.map(row).join('')}</tbody></table></div></div>`:''}
