@@ -66,7 +66,7 @@ page(/^#\/?$/,'overview',async quiet=>{
 const SH={sort:'eta_pod',dir:1,status:'all',line:'all',closed:false,q:''};
 page(/^#\/shipments$/,'shipments',async quiet=>{
   const [bk,cn]=await Promise.all([api('/api/bookings'),api('/api/containers')]);
-  if(!quiet){if(Q.q!==undefined)SH.q=Q.q;if(Q.status)SH.status=Q.status}
+  if(!quiet&&Object.keys(Q).length){SH.q=Q.q||'';if(Q.status)SH.status=Q.status}   // a link with its own filter starts clean; plain #/shipments keeps the last view
   const boxes={};cn.forEach(c=>{boxes[c.booking_id]=(boxes[c.booking_id]||'')+' '+c.container_no});
   const statuses=[...new Set(bk.map(b=>b.status||'Not started'))],lines=[...new Set(bk.map(b=>b.liner).filter(Boolean))];
   const draw=()=>{

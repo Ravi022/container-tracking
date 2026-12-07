@@ -5,7 +5,8 @@ import json
 from datetime import datetime
 from typing import Dict, List
 
-from .db import iso, parse
+from .db import iso, parse, tidy_port  # noqa: F401  (tidy_port re-exported)
+
 from .providers.base import (ARRIVED_TS, DEPARTED_TS, DISCHARGED_TS, GATE_OUT_POD, LOADED_TS, STATE_BY_EVENT,
                              ProviderError, Reference, TrackingProvider)
 
@@ -32,7 +33,10 @@ def hub_waiting(events: List[dict], now: datetime):
     for e in sorted((e for e in events if not e["planned"]), key=lambda e: e["ts"]):
         by_box.setdefault(e.get("container_no") or "", []).append(e)
     worst = (None, 0.0)
+    done_types = {"ARRIVED_POD", "DISCHARGED_POD", "GATE_OUT_POD", "ARRIVED_INLAND", "EMPTY_IN"}
     for evs in by_box.values():
+        if any(e["type"] in done_types for e in evs):
+            continue        # the box reached its destination; a later "discharged at hub" is the line mislabelling the POD terminal
         arrived = None
         for e in evs:
             if e["type"] in (ARRIVED_TS, DISCHARGED_TS):
@@ -121,15 +125,16 @@ def _store(conn, b, res, provider, now) -> None:
     eta, etd = iso(res.eta_pod) or b["eta_pod"], iso(res.etd_pol) or b["etd_pol"]
     if eta != b["eta_pod"] or etd != b["etd_pol"]:
         conn.execute("INSERT INTO eta_history(booking_id, seen_at, eta_pod, etd_pol) VALUES (?,?,?,?)", (b["id"], iso(now), eta, etd))
+    # no original ETA from the vendor: the first ETA we saw becomes the original
     conn.execute(
         "UPDATE bookings SET eta_pod=?, etd_pol=?, eta_pod_original=COALESCE(eta_pod_original,?), etd_pol_original=COALESCE(etd_pol_original,?),"
         " pol=COALESCE(?,pol), pod=COALESCE(?,pod), pol_locode=COALESCE(?,pol_locode), pod_locode=COALESCE(?,pod_locode),"
         " vessel=COALESCE(?,vessel), vessel_imo=COALESCE(?,vessel_imo), voyage=COALESCE(?,voyage), provider_ref=COALESCE(?,provider_ref),"
         " status=?, status_source=?, hub=COALESCE(?,hub), shipment_info=?, line_checked_at=?, tracking_stopped=?, routing_enabled=?,"
         " last_sync=?, last_event_ts=?, closed=?, updated_at=? WHERE id=?",
-        (eta, etd, iso(res.eta_pod_original), iso(res.etd_pol_original or res.etd_pol), res.pol, res.pod, res.pol_locode, res.pod_locode,
+        (eta, etd, iso(res.eta_pod_original) or b["eta_pod"] or eta, iso(res.etd_pol_original or res.etd_pol) or b["etd_pol"] or etd, tidy_port(res.pol), tidy_port(res.pod), res.pol_locode, res.pod_locode,
          res.vessel or None, res.vessel_imo, res.voyage or None, res.provider_ref, state or None,
-         provider.name if state else None, hub or None, json.dumps(res.shipment_info, default=str),
+         provider.name if state else None, tidy_port(hub) or None, json.dumps(res.shipment_info, default=str),
          iso(res.line_checked_at), res.tracking_stopped,
          None if res.routing_enabled is None else int(res.routing_enabled),
          iso(now), last_ev, int(state == "Delivered"), iso(now), b["id"]))

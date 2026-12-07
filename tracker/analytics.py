@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from statistics import mean
 from typing import Dict, List
 
-from .db import parse
+from .db import parse, tidy_port
 from .providers.base import ARRIVED_TS, DEPARTED_TS, DISCHARGED_TS
 
 
@@ -51,6 +51,7 @@ def compute(conn, now: datetime) -> Dict:
     dwell: Dict[str, List[float]] = defaultdict(list)
     ev = defaultdict(list)
     for e in conn.execute("SELECT booking_id, container_no, type, location, ts FROM events WHERE planned=0 ORDER BY ts"):
+        e = dict(e, location=tidy_port(e["location"]))
         ev[(e["booking_id"], e["container_no"])].append(e)
     for evs in ev.values():
         arrived = {}

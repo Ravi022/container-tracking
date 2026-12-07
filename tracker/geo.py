@@ -15,7 +15,7 @@ import math
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
-from .db import iso, parse
+from .db import iso, parse, tidy_port
 
 # Hand-placed points in open water along the main container lanes (lat, lon).
 NODES: Dict[str, Tuple[float, float]] = {
@@ -148,8 +148,8 @@ def _stops(events: List[dict]) -> List[dict]:
     """Ports the cargo has visited or will visit, in order, with one entry per port visit."""
     stops: List[dict] = []
     for e in sorted(events, key=lambda e: e["ts"]):
-        if e["lat"] is None or e["lon"] is None:
-            continue
+        if e["lat"] is None or e["lon"] is None or e["type"] in ("EMPTY_OUT", "EMPTY_IN", "PLANT_GATE_IN", "PLANT_DISPATCH"):
+            continue                                  # empty-box depots and the plant are not port calls
         key = e["locode"] or e["location"]
         if stops and stops[-1]["key"] == key and stops[-1]["planned"] == bool(e["planned"]):
             stops[-1]["last"] = e["ts"]
@@ -158,7 +158,7 @@ def _stops(events: List[dict]) -> List[dict]:
             if not e["planned"]:
                 stops[-1].update(planned=False, last=e["ts"])
             continue
-        stops.append({"key": key, "name": e["location"], "lat": e["lat"], "lon": e["lon"], "planned": bool(e["planned"]),
+        stops.append({"key": key, "name": tidy_port(e["location"]), "lat": e["lat"], "lon": e["lon"], "planned": bool(e["planned"]),
                       "first": e["ts"], "last": e["ts"], "types": []})
     for s in stops:
         s["types"] = sorted({e["type"] for e in events if (e["locode"] or e["location"]) == s["key"]})

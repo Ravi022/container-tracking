@@ -46,6 +46,9 @@ def refresh_alerts(conn, now: datetime, thresholds: Dict) -> Dict[str, int]:
                 " VALUES (?,?,?,?,?,?,?,?,?)",
                 (b["id"], f.rule, f.key, f.severity, f.title, f.detail, f.action, f.exposure, iso(now)))
             created += cur.rowcount
+            if not cur.rowcount:      # still open: keep the wording current ("9 days so far" must not stay 9 forever)
+                conn.execute("UPDATE alerts SET title=?, detail=?, action=?, exposure=? WHERE booking_id=? AND rule=? AND key=? AND status IN ('new','sent')",
+                             (f.title, f.detail, f.action, f.exposure, b["id"], f.rule, f.key))
         for a in conn.execute("SELECT id, rule, key FROM alerts WHERE booking_id=? AND status IN ('new','sent')", (b["id"],)).fetchall():
             if (a["rule"], a["key"]) not in keys:
                 conn.execute("UPDATE alerts SET status='resolved', resolved_at=? WHERE id=?", (iso(now), a["id"]))

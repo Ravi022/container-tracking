@@ -15,10 +15,11 @@ from datetime import datetime, timedelta
 from statistics import mean
 from typing import Dict, List, Optional
 
-from .db import iso, parse
+from .db import iso, parse, tidy_port
 
 START = {"pol": ("GATE_IN_POL", "LOADED_POL"), "hub": ("ARRIVED_TS", "DISCHARGED_TS"), "pod": ("ARRIVED_POD", "DISCHARGED_POD")}
-END = {"pol": ("DEPARTED_POL",), "hub": ("LOADED_TS", "DEPARTED_TS"), "pod": ("GATE_OUT_POD",)}
+END = {"pol": ("DEPARTED_POL",), "hub": ("LOADED_TS", "DEPARTED_TS", "ARRIVED_POD", "DISCHARGED_POD"),
+       "pod": ("GATE_OUT_POD", "LOADED_TS", "DEPARTED_TS")}     # a box loaded onto another ship has left that port, whatever the line called it
 STAGE_NAME = {"pol": "Loading port", "hub": "Transshipment port", "pod": "Discharge port"}
 
 
@@ -33,12 +34,15 @@ def _groups(events: List[dict]) -> Dict[str, List[dict]]:
 def box_stages(evs: List[dict], now: datetime) -> List[dict]:
     """Stages of one box, in time order. `evs` are its real events, sorted by time."""
     out: List[dict] = []
+    sailed = next((e["ts"] for e in evs if e["type"] == "DEPARTED_POL"), None)
+    at_pod = next((e["ts"] for e in evs if e["type"] in ("ARRIVED_POD", "DISCHARGED_POD", "GATE_OUT_POD")), None)
     for stage in ("pol", "hub", "pod"):
         i, last = 0, None                      # last = (port, end time) of the stay that just finished
         while i < len(evs):
             e = evs[i]
-            if e["type"] not in START[stage]:
-                i += 1
+            if e["type"] not in START[stage] or (stage == "pol" and sailed and e["ts"] > sailed) \
+                    or (stage == "hub" and at_pod and e["ts"] >= at_pod):
+                i += 1                         # a late "loaded" after the ship sailed, or a "hub" report after the box reached its destination
                 continue
             if last and (e.get("location") or "") == last[0] and parse(e["ts"]) and parse(e["ts"]) - last[1] <= timedelta(hours=48):
                 i += 1                         # a late report of the same stay (e.g. "loaded" logged after the ship sailed)
@@ -47,7 +51,7 @@ def box_stages(evs: List[dict], now: datetime) -> List[dict]:
             end_ts = end["ts"] if end else None
             s, t = parse(e["ts"]), parse(end_ts) if end_ts else None
             if s:
-                out.append({"stage": stage, "port": e.get("location") or "", "locode": e.get("locode") or "",
+                out.append({"stage": stage, "port": tidy_port(e.get("location")) or "", "locode": e.get("locode") or "",
                             "start": e["ts"], "end": end_ts, "ongoing": t is None,
                             "days": round(((t or now) - s).total_seconds() / 86400, 2)})
             # skip the other start events of this same stay

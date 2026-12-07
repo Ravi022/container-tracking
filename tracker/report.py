@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .ingest import tidy_port
 from .db import parse
 
 # (key, heading, relative width for the PDF)
@@ -53,7 +54,7 @@ def build(conn, now: datetime) -> Dict:
         rows.append({
             "id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"] or DASH, "pol": b["pol"] or DASH, "pod": b["pod"] or DASH,
             "containers": n or DASH, "types": _types(types),
-            "routing": " > ".join(x for x in (b["pol"], b["hub"], b["pod"]) if x) or DASH,
+            "routing": " > ".join(tidy_port(x) for x in (b["pol"], b["hub"], b["pod"]) if x) or DASH,
             "vessel": " ".join(x for x in (b["vessel"], b["voyage"]) if x) or DASH,
             "eta_pol": _day(gate[0]) if gate else DASH,
             "etd_pol": _day(b["etd_pol"]), "eta_pod": _day(b["eta_pod"]),
@@ -61,7 +62,7 @@ def build(conn, now: datetime) -> Dict:
             "status": b["status"] or "Not started",
             "delay": DASH if delay is None else ("on plan" if abs(delay) < 1 else "%+.0f days" % delay),
             "delay_days": delay,
-            "stage_days": ("%.0f days at %s (%s)" % (cur["days"], cur["port"], where.get(cur["stage"], ""))) if cur and cur["days"] >= 1 else DASH,
+            "stage_days": ("%.0f days at %s (%s)" % (cur["days"], tidy_port(cur["port"]), where.get(cur["stage"], ""))) if cur and cur["days"] >= 1 else DASH,
             "alert": title or DASH, "severity": sev,
             "updated": (parse(b["last_sync"]).strftime("%d %b, %H:%M") if parse(b["last_sync"]) else DASH),
         })

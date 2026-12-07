@@ -81,8 +81,9 @@ page(/^#\/globe$/,'globe',async quiet=>{
   const stayD=h=>h==null?null:Math.round(h/24*10)/10;
   function journey(d,b){
     const pcs=d.port_calls||[],legs=d.legs||[],bk=d.booking||{};
-    const etaD=bk.eta_pod&&bk.eta_pod_original?days(bk.eta_pod,bk.eta_pod_original):null;
-    let h=`<div class="jhead"><div class="jk"><span>ETA now</span><b>${fdy(bk.eta_pod)}</b></div><div class="jk"><span>Original ETA</span><b>${fdy(bk.eta_pod_original)}</b></div><div class="jk"><span>Delay</span><b class="${dcls(etaD)}">${dlabel(etaD)}</b></div></div><div class="jsec">Route and transshipment</div><ol class="jr">`;
+    const first=bk.eta_pod_original||((d.eta_history||[]).find(h=>h.eta_pod)||{}).eta_pod;   // same fallback as the Delays page
+    const etaD=bk.eta_pod&&first?days(bk.eta_pod,first):null;
+    let h=`<div class="jhead"><div class="jk"><span>ETA now</span><b>${fdy(bk.eta_pod)}</b></div><div class="jk"><span>Original ETA</span><b>${fdy(first)}</b></div><div class="jk"><span>Delay</span><b class="${dcls(etaD)}">${dlabel(etaD)}</b></div></div><div class="jsec">Route and transshipment</div><ol class="jr">`;
     pcs.forEach((pc,i)=>{
       const planned=pc.line_arrival_expected&&pc.line_departure_expected?Math.round((dt(pc.line_departure_expected)-dt(pc.line_arrival_expected))/864e5*10)/10:null;
       const actual=stayD(pc.hours_in_port),late=planned!=null&&actual!=null?Math.round((actual-planned)*10)/10:null;

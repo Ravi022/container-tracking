@@ -233,3 +233,16 @@ def parse(s: Optional[str]) -> Optional[datetime]:
         return datetime.fromisoformat(s)
     except ValueError:
         return None
+
+
+PORT_ALIASES = {"HALDIA PORT": "Haldia", "CAT LAI PORT HOCHIMINH": "Ho Chi Minh (Cat Lai)", "UMM QASR PORT": "Umm Qasr"}
+
+
+def tidy_port(name):
+    """One spelling per port: lines send 'HALDIA PORT' or 'SOUTHAMPTON' where others send 'Haldia' or 'Southampton'."""
+    if not name:
+        return name
+    n = " ".join(str(name).split())
+    if n.upper() in PORT_ALIASES:
+        return PORT_ALIASES[n.upper()]
+    return n.title() if n.isupper() else n

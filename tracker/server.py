@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import actions, alerts, analytics, ingest, sharing
 from .actions import ActionError
-from .db import connect, iso, parse
+from .db import connect, iso, parse, tidy_port
 from .geo import build_map
 from .rules import DEFAULTS
 
@@ -516,6 +516,8 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 r["holds"], r["fees"] = _json_list(r["holds"]), _json_list(r["fees"])
                 r["vendor_fields"] = {k: v for k, v in raw.items() if v not in (None, "", [], {}) and not isinstance(v, dict)}
             evs = _rows(conn.execute("SELECT * FROM events WHERE booking_id=? ORDER BY ts", (bid,)))
+            for e in evs:
+                e["location"] = tidy_port(e["location"])      # one spelling per port on screen
             codes = {x for x in [b["pol_locode"], b["pod_locode"]] + [e["locode"] for e in evs] if x}
             line = conn.execute("SELECT * FROM shipping_lines WHERE scac=?", (b["scac"],)).fetchone()
             line = json.loads(line["provided_data"]) if line and line["provided_data"] else {}

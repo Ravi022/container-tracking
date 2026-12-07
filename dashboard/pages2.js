@@ -6,14 +6,15 @@ const CT={q:'',status:'all',line:'all',issues:false,closed:false};
 page(/^#\/containers$/,'containers',async quiet=>{
   const cn=await api('/api/containers');
   if(Q.q!==undefined&&!quiet)CT.q=Q.q;
-  const statuses=[...new Set(cn.map(c=>c.status).filter(Boolean))],lines=[...new Set(cn.map(c=>c.liner).filter(Boolean))];
+  const cst=c=>(!c.status||/^in_transit$/i.test(c.status))?stLabel(c.booking_status||'Not started'):(CSTATUS[c.status]||c.status);   // vendor sends a bare IN_TRANSIT for every box
+  const statuses=[...new Set(cn.map(cst))],lines=[...new Set(cn.map(c=>c.liner).filter(Boolean))];
   const draw=()=>{
     const q=CT.q.toLowerCase();
-    const rows=cn.filter(c=>(CT.closed||!c.closed)&&(CT.status==='all'||c.status===CT.status)&&(CT.line==='all'||c.liner===CT.line)&&(!CT.issues||c.holds.length||c.fees.length)&&
+    const rows=cn.filter(c=>(CT.closed||!c.closed)&&(CT.status==='all'||cst(c)===CT.status)&&(CT.line==='all'||c.liner===CT.line)&&(!CT.issues||c.holds.length||c.fees.length)&&
       (!q||[c.container_no,c.booking_no,c.liner,c.pod,c.pol,c.vessel,c.seal].join(' ').toLowerCase().includes(q)));
     $('#cbody').innerHTML=rows.map(c=>`<tr class="click ${c.closed?'closed':''}" data-go="${c.booking_id}"><td><span class="mono">${esc(c.container_no)}</span><span class="sub">${esc((c.size||'')+' '+(c.ctype||''))}</span></td>
       <td>${esc(c.booking_no)}</td>${routeCell(c.pol,c.pod)}<td>${esc(c.liner||'')}</td>
-      <td><span class="pill ${statusClass(c.booking_status)}">${esc(CSTATUS[c.status]||c.status||'n/a')}</span></td>
+      <td><span class="pill ${statusClass(c.booking_status)}">${esc(cst(c))}</span></td>
       <td>${esc(c.vessel||'')}<span class="sub">${esc(c.voyage||'')}</span></td><td>${fd(c.eta_pod)}</td>
       <td>${c.holds.length?'<span class="tag crit">Hold: '+esc(c.holds.join(', '))+'</span> ':''}${c.fees.length?'<span class="tag warn">Fees due</span> ':''}${c.pickup_lfd?'Last free day '+fd(c.pickup_lfd):c.available?'<span class="tag ok">Ready</span>':'<span class="muted">Not yet</span>'}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No containers match.</td></tr>';
     $('#ccount').textContent=rows.length+' of '+cn.length+' containers';

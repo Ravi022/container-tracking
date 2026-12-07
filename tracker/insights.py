@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from html import escape
 from typing import Dict, List, Optional
 
-from .db import parse
+from .db import parse, tidy_port
 from .providers.base import ARRIVED_TS, DISCHARGED_TS
 
 ARRIVED_STATES = ("Arrived", "At POD", "Delivered")
@@ -86,10 +86,10 @@ def calendar(conn, month: str, now: datetime) -> Dict:
         y, m = first.year, first.month
     last = _cal.monthrange(y, m)[1]
     days: Dict[str, List[Dict]] = defaultdict(list)
-    for b in conn.execute("SELECT id, booking_no, liner, pod, vessel, status, n_containers, eta_pod, closed FROM bookings WHERE eta_pod IS NOT NULL"):
+    for b in conn.execute("SELECT id, booking_no, liner, pol, pod, vessel, status, n_containers, eta_pod, closed FROM bookings WHERE eta_pod IS NOT NULL"):
         e = parse(b["eta_pod"])
         if e and e.year == y and e.month == m:
-            days[e.strftime("%Y-%m-%d")].append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pod": b["pod"], "vessel": b["vessel"],
+            days[e.strftime("%Y-%m-%d")].append({"id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"], "vessel": b["vessel"],
                                                  "status": b["status"], "containers": b["n_containers"] or 1, "arrived": b["status"] in ARRIVED_STATES or bool(b["closed"])})
     return {"month": "%04d-%02d" % (y, m), "first_weekday": first.weekday(), "days_in_month": last, "today": now.strftime("%Y-%m-%d"),
             "days": days, "total_shipments": sum(len(v) for v in days.values()), "total_containers": sum(x["containers"] for v in days.values() for x in v)}
@@ -116,7 +116,7 @@ def at_transshipment(conn, now: datetime, th: Dict = None) -> List[Dict]:
             last = [e for e in evs if not e["planned"] and e["type"] in ("ARRIVED_TS", "DISCHARGED_TS", "LOADED_TS", "DEPARTED_TS")]
             if last:
                 e = max(last, key=lambda x: x["ts"])
-                hub, since = e["location"], e["ts"]
+                hub, since = tidy_port(e["location"]), e["ts"]
                 moved_on = e["type"] in ("LOADED_TS", "DEPARTED_TS")      # already on the onward vessel: not waiting
             else:
                 hub = b["hub"]

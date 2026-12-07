@@ -285,6 +285,12 @@ class HubWaitTests(unittest.TestCase):
         self.assertEqual(hub, "Singapore")
         self.assertAlmostEqual(days, 9.0, places=1)
 
+    def test_box_at_destination_is_not_waiting_at_a_hub(self):
+        from tracker.ingest import hub_waiting
+        ev = [self._e("A", "DISCHARGED_TS", "2026-11-25T22:00"), self._e("A", "DISCHARGED_POD", "2026-11-26T00:00"),
+              self._e("A", "DISCHARGED_TS", "2026-11-29T17:38")]      # line mislabels the destination terminal as a hub
+        self.assertEqual(hub_waiting(ev, datetime(2026, 12, 7, 0, 0))[1], 0.0)
+
 
 
 SAMPLE_SAT = [{"AIS": {"MMSI": 538005732, "TIMESTAMP": "2026-12-03 23:39:52 UTC", "LATITUDE": 12.07169, "LONGITUDE": 45.56266,
@@ -558,6 +564,19 @@ class DwellTests(unittest.TestCase):
         self.assertEqual([(s["stage"], s["ongoing"]) for s in st], [("pol", False), ("hub", False), ("pod", True)])
         self.assertAlmostEqual(st[1]["days"], 2.0, places=1)
         self.assertAlmostEqual(st[2]["days"], 3.0, places=1)
+
+    def test_loaded_two_days_after_sailing_is_not_cargo_waiting(self):
+        from tracker import dwell
+        evs = [self.ev("GATE_IN_POL", "2026-11-10T10:00", "Haldia"), self.ev("DEPARTED_POL", "2026-11-16T01:30", "Haldia"),
+               self.ev("LOADED_POL", "2026-11-18T02:36", "Haldia"), self.ev("ARRIVED_TS", "2026-11-23T01:30", "Colombo"),
+               self.ev("LOADED_TS", "2026-11-28T01:00", "Colombo")]
+        self.assertIsNone(dwell.waiting_now(evs, self.NOW, "pol"))
+
+    def test_port_called_destination_but_box_shipped_on_is_not_waiting_there(self):
+        from tracker import dwell
+        evs = [self.ev("DISCHARGED_POD", "2026-11-23T12:07", "Singapore"), self.ev("LOADED_TS", "2026-11-30T17:07", "Singapore"),
+               self.ev("DEPARTED_TS", "2026-12-01T02:48", "Singapore")]
+        self.assertIsNone(dwell.waiting_now(evs, self.NOW, "pod"))
 
     def test_planned_events_are_ignored_and_boxes_counted_once(self):
         from tracker import dwell

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
 from .db import parse
-from .ingest import hub_waiting
+from .ingest import hub_waiting, tidy_port
 
 DEFAULTS = {
     "plant_dwell_days": 7,        # days between gate-in at plant and dispatch
@@ -120,7 +120,7 @@ def evaluate(b: dict, events: List[dict], now: datetime, th: Optional[Dict] = No
     if hub and wait >= t["hub_wait_warn"]:
         tier = "crit" if wait >= t["hub_wait_crit"] else "warn"
         out.append(Finding("hub_wait", "%s:%s" % (hub, tier), tier,
-                           "Waiting at %s for the onward vessel, %d days so far" % (hub, int(wait)),
+                           "Waiting at %s for the onward vessel, %d days so far" % (tidy_port(hub), int(wait)),
                            "Normal transshipment wait is 1-3 days.",
                            "Ask %s for a confirmed onward vessel and sailing date." % liner))
 
@@ -160,14 +160,14 @@ def _stuck_findings(b, events, now, t, liner, pod) -> List[Finding]:
     if w and w["days"] >= t["pol_wait_warn"]:
         tier = "crit" if w["days"] >= t["pol_wait_crit"] else "warn"
         out.append(Finding("pol_wait", "%s:%s" % (w["port"], tier), tier,
-                           "Cargo has been at %s for %d days and the vessel has not sailed" % (w["port"] or "the loading port", int(w["days"])),
+                           "Cargo has been at %s for %d days and the vessel has not sailed" % (tidy_port(w["port"]) or "the loading port", int(w["days"])),
                            "At the loading port since %s (%d container%s)." % (parse(w["start"]).strftime("%d %b"), w["boxes"], "" if w["boxes"] == 1 else "s"),
                            "Ask %s whether the box is loaded, rolled or waiting for the vessel, and for the new sailing date." % liner))
     w = waiting_now(events, now, "pod")
     if w and w["days"] >= t["pod_wait_warn"]:
         tier = "crit" if w["days"] >= t["pod_wait_crit"] else "warn"
         out.append(Finding("pod_wait", "%s:%s" % (w["port"], tier), tier,
-                           "Cargo has been sitting at %s for %d days, not yet gated out" % (w["port"] or pod, int(w["days"])),
+                           "Cargo has been sitting at %s for %d days, not yet gated out" % (tidy_port(w["port"]) or pod, int(w["days"])),
                            "Arrived %s (%d container%s). Check customs clearance, holds and unpaid fees." % (
                                parse(w["start"]).strftime("%d %b"), w["boxes"], "" if w["boxes"] == 1 else "s"),
                            "Arrange pickup and clearance now; every extra day risks demurrage and detention."))
