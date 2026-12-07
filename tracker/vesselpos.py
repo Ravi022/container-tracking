@@ -312,7 +312,67 @@ def poll_all(conn, db_path: str, cfg: Dict, now: Optional[datetime] = None, forc
     st["remaining"] = st.get("remaining")
     save_state(db_path, st)
     res["remaining"] = st.get("remaining")
+    vessel_only_sync(conn, now)
     return res
+
+
+# ---------------------------------------------------------------- vessel-only shipments: the ship's AIS is the whole story
+
+def _port(conn, locode: Optional[str], name: Optional[str]):
+    """(display name, locode, lat, lon) for a port the ship reports, from our port list when we know it."""
+    from .legs import ais_locode, PORT_XY
+    code = (locode or "").upper() or ais_locode({"destination": name}) or None
+    if not code and name:                              # "JP MUR OFF", "JP THS": country + port written apart
+        import re
+        m = re.match(r"^\s*([A-Z]{2})\s+([A-Z]{3})\b", name.upper())
+        code = m.group(1) + m.group(2) if m else None
+    row = conn.execute("SELECT name, lat, lon FROM ports WHERE locode=?", (code,)).fetchone() if code else None
+    if row and row["name"]:
+        return row["name"], code, row["lat"], row["lon"]
+    xy = PORT_XY.get(code) if code else None
+    return (name or code), code, (xy[0] if xy else None), (xy[1] if xy else None)
+
+
+def vessel_only_sync(conn, now: Optional[datetime] = None) -> int:
+    """For shipments that are only a ship (no booking): route, ETA and events from the ship's own AIS and voyage data.
+
+    Loading port = the port the ship last left (with the time it left), destination = where its AIS says it is heading,
+    ETA = the position service's predicted ETA, else the crew's AIS ETA. Ports the user typed in are kept.
+    """
+    now = now or datetime.now()
+    n = 0
+    for b in conn.execute("SELECT * FROM bookings WHERE scac='VSSL' AND closed=0").fetchall():
+        v = conn.execute("SELECT * FROM vessels WHERE imo=?", (b["vessel_imo"],)).fetchone()
+        if not v:
+            continue
+        dest, dcode, dlat, dlon = _port(conn, v["dest_locode"], v["destination"])
+        last, lcode, llat, llon = _port(conn, v["last_port_locode"], v["last_port"])
+        eta = v["eta_predicted"] or v["eta_ais"]
+        if eta and eta != b["eta_pod"]:
+            conn.execute("INSERT INTO eta_history(booking_id, seen_at, eta_pod, etd_pol) VALUES (?,?,?,?)", (b["id"], iso(now), eta, v["last_departed"]))
+        user = b["remark2"] == "ports:user"         # ports typed in by the user are never overwritten
+        if not user:
+            conn.execute("UPDATE bookings SET pol=COALESCE(?,pol), pol_locode=COALESCE(?,pol_locode), pod=COALESCE(?,pod), pod_locode=COALESCE(?,pod_locode) WHERE id=?",
+                         (last, lcode, dest, dcode, b["id"]))
+        conn.execute("UPDATE bookings SET pol=COALESCE(pol,?), pol_locode=COALESCE(pol_locode,?), pod=COALESCE(pod,?), pod_locode=COALESCE(pod_locode,?),"
+                     " eta_pod=COALESCE(?,eta_pod), eta_pod_original=COALESCE(eta_pod_original,?), etd_pol=COALESCE(?,etd_pol),"
+                     " last_sync=?, updated_at=? WHERE id=?",
+                     (last, lcode, dest, dcode, eta, eta, v["last_departed"], iso(now), iso(now), b["id"]))
+        conn.execute("DELETE FROM events WHERE booking_id=? AND source='ais' AND planned=1", (b["id"],))   # the plan is replaced each time
+        rows = []
+        if v["last_departed"] and last:
+            rows.append(("DEPARTED_POL", last, lcode, llat, llon, v["last_departed"], 0, "Ship left %s (from its voyage data)" % last))
+        if v["position_ts"]:
+            rows.append(("OTHER", v["zone"] or "At sea", None, v["lat"], v["lon"], v["position_ts"], 0,
+                         "AIS position, %s kn%s" % (v["speed_knots"] if v["speed_knots"] is not None else "?", (", heading for " + v["destination"]) if v["destination"] else "")))
+        if eta and dest:
+            rows.append(("ARRIVED_POD", dest, dcode, dlat, dlon, eta, 1, "Expected arrival (ship's ETA)"))
+        for typ, loc, code, la, lo, ts, planned, det in rows:
+            conn.execute("INSERT OR IGNORE INTO events(booking_id, container_no, source, type, location, ts, planned, detail, vessel, locode, lat, lon)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (b["id"], "", "ais", typ, loc or "", ts, planned, det, b["vessel"], code, la, lo))
+        n += 1
+    conn.commit()
+    return n
 
 
 # ---------------------------------------------------------------- AIS confirms a departure the vendor has not reported

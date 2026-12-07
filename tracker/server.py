@@ -693,6 +693,7 @@ def _poll_one(conn, cfg, db_path, imo):
     st.setdefault("last_poll", {})[imo] = iso(datetime.now())
     vesselpos.save_state(db_path, st)
     vesselpos.confirm_departures(conn, log=lambda m: None)
+    vesselpos.vessel_only_sync(conn)
     return {"ok": True, "new_position": bool(r["new"]), "paid_calls": r["paid"], "remaining": st.get("remaining")}
 
 

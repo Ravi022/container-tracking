@@ -62,6 +62,8 @@ def add_vessel_shipment(conn, cfg: Dict, data: Dict) -> Dict:
         " VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?)",
         (name, "VESSEL ONLY", VESSEL_ONLY, (data.get("pol") or "").strip() or None, (data.get("pod") or "").strip() or None,
          data.get("flow") or "Export", "Mid Sea", "ais", name, saved["imo"], "Vessel-only shipment (no booking)", now))
+    if (data.get("pol") or "").strip() or (data.get("pod") or "").strip():
+        conn.execute("UPDATE bookings SET remark2='ports:user' WHERE id=?", (cur.lastrowid,))
     conn.commit()
     return {"ok": True, "id": cur.lastrowid, "name": name, "imo": saved["imo"], "mmsi": saved["mmsi"]}
 
