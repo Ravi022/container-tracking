@@ -71,7 +71,7 @@ page(/^#\/shipments$/,'shipments',async quiet=>{
   const statuses=[...new Set(bk.map(b=>b.status||'Not started'))],lines=[...new Set(bk.map(b=>b.liner).filter(Boolean))];
   const draw=()=>{
     const q=SH.q.toLowerCase();
-    let rows=bk.filter(b=>(SH.closed||!b.closed)&&(SH.status==='all'||SH.status.split(',').includes(b.status||'Not started'))&&(SH.line==='all'||b.liner===SH.line)&&
+    let rows=bk.filter(b=>(SH.closed||!b.closed||(SH.status!=='all'&&SH.status.split(',').includes(b.status)))&&   /* picking Delivered shows the finished ones */(SH.status==='all'||SH.status.split(',').includes(b.status||'Not started'))&&(SH.line==='all'||b.liner===SH.line)&&
       (!q||[b.booking_no,b.bl_no,b.liner,b.pod,b.pol,b.vessel,b.hub,boxes[b.id]].join(' ').toLowerCase().includes(q)));
     const k=SH.sort,val=b=>k==='slip'?slip(b):k==='alerts'?b.open_alerts:b[k];
     rows=rows.sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*SH.dir});
