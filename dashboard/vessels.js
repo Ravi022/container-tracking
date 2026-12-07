@@ -121,11 +121,16 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${v.distance_remaining!=null?num(v.distance_remaining)+' nm':''}</td><td>${esc(v.last_port||'')}<span class="sub">${v.last_departed?'left '+fdt(v.last_departed):''}</span></td>
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
-  setView(`<h2 class="pg">Vessels</h2><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
+  setView(`<div class="bar" style="justify-content:space-between"><h2 class="pg" style="margin:0">Vessels</h2><button class="btn pri" id="vesRefresh" title="Fetch the latest position of every ship now. Uses one Zylalabs credit per ship.">Refresh vessels</button></div><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
     ${missingCard(ms.ships,ms.auto)}${quotaCard(r.api)}${etaCompareCard(cmp)}
     <div class="card"><h3>Ships carrying open shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
     ${oth.length?`<div class="card"><h3>Other ships seen before (${oth.length})</h3><div class="wrap"><table>${head}<tbody>${oth.map(row).join('')}</tbody></table></div></div>`:''}
     <div class="bar"><a class="btn" href="/api/export/vessel_positions.csv">Export all stored positions CSV</a></div>`);
+  $('#vesRefresh').onclick=async()=>{const b=$('#vesRefresh');b.disabled=true;b.innerHTML='<span class="sp"></span> Refreshing vessels';
+    try{const x=await post('/api/vessels/refresh',{});const er=(x.errors||[]).length;
+      toast('Vessels: '+(x.polled||0)+' of '+(x.vessels||0)+' polled, '+(x.new_positions||0)+' new positions'+(er?', '+er+' failed':'')+(x.remaining!=null?'. '+x.remaining+' credits left':''),er&&!x.polled?'bad':'good')}
+    catch(e){toast(e.message,'bad')}
+    b.disabled=false;b.textContent='Refresh vessels';route(true)};
   const al=$('#autoLookup');if(al)al.onclick=async()=>{al.disabled=true;al.textContent='Looking up...';
     try{const x=await post('/api/vessels/auto',{});toast(x.saved.length?x.saved.length+' ship(s) found and saved':'No ship could be resolved automatically',x.saved.length?'good':'bad');route(true)}
     catch(e){toast(e.message,'bad');al.disabled=false;al.textContent='Try automatic lookup'}};

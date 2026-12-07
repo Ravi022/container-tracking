@@ -232,6 +232,8 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
             if path == "/api/sync":
                 only = int(d["booking_id"]) if d.get("booking_id") else None
                 return self._json({"started": start_sync(db_path, cfg, only), "job": JOB})
+            if path == "/api/vessels/refresh":
+                return self._json(_refresh_vessels(conn, cfg, db_path))
             if path == "/api/vessels/poll":
                 return self._json(_poll_one(conn, cfg, db_path, str(d.get("imo", ""))))
             if path == "/api/vessels/auto":
@@ -647,6 +649,27 @@ def _vessel_api_status(conn, cfg, db_path):
             "used": st.get("used"), "period_end": st.get("period_end"), "blocked": st.get("blocked"),
             "gap_minutes": round(vesselpos.min_gap_minutes(st, len(ships), datetime.now(), cfg.get("zylalabs") or {})),
             "last_poll": st.get("last_poll", {}), "active_vessels": len(ships)}
+
+
+_vessel_lock = threading.Lock()
+
+
+def _refresh_vessels(conn, cfg, db_path):
+    """'Refresh vessels' button: every active ship's position now (one paid Zylalabs call per ship). Containers are not touched."""
+    from . import vesselpos
+    if not os.environ.get("ZYLALABS_API_KEY"):
+        raise actions.ActionError("ZYLALABS_API_KEY is not set in .env")
+    if not _vessel_lock.acquire(blocking=False):
+        raise actions.ActionError("A vessel refresh is already running")
+    try:
+        res = vesselpos.poll_all(conn, db_path, cfg or {}, datetime.now(), force=True, log=lambda m: None)
+        if res.get("skipped"):
+            raise actions.ActionError(res["skipped"])
+        vesselpos.confirm_departures(conn, log=lambda m: None)
+        conn.commit()
+        return res
+    finally:
+        _vessel_lock.release()
 
 
 def _poll_one(conn, cfg, db_path, imo):
