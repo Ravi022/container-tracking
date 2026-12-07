@@ -108,6 +108,14 @@ a:hover>.tile,.tile:hover{box-shadow:var(--shadow-md);transform:translateY(-1px)
 .tile .l{font:600 12px/1.2 var(--body);color:var(--muted);letter-spacing:.01em}
 .tile .v{font:800 34px/1.05 var(--display);letter-spacing:-.03em;margin:6px 0 4px;color:var(--ink)}
 .tile .s{font-size:12.5px;color:var(--muted);line-height:1.35}
+/* Overview tiles: 10% smaller than the standard tile */
+.tiles.ov{grid-template-columns:repeat(auto-fit,minmax(171px,1fr));gap:12.6px}
+.tiles.ov .tile{padding:14.4px 16.2px 13.5px}
+.tiles.ov .tile .ic{width:30.6px;height:30.6px;border-radius:9px;margin-bottom:10.8px}
+.tiles.ov .tile .ic svg{width:16.2px;height:16.2px}
+.tiles.ov .tile .l{font-size:10.8px}
+.tiles.ov .tile .v{font-size:30.6px;margin:5.4px 0 3.6px}
+.tiles.ov .tile .s{font-size:11.25px}
 
 /* ---------- cards ---------- */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;margin-bottom:18px}
