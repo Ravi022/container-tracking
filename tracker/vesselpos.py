@@ -146,6 +146,12 @@ class Client:
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None, {}
+            try:
+                detail = e.read().decode("utf-8", "replace")
+            except Exception:
+                detail = ""
+            if e.code == 429 and "trial" in detail.lower():
+                raise ZylaError("the Zylalabs TRIAL call allowance is used up - upgrade the plan to continue (HTTP 429)", e.code)
             msg = {401: "the API key was rejected", 403: "the plan does not allow this call or the quota is used up",
                    429: "rate limit reached"}.get(e.code, "vendor error")
             raise ZylaError("%s (HTTP %d)" % (msg, e.code), e.code)
