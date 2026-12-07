@@ -37,7 +37,8 @@ def _line_eta_at(history: List[dict], current: Optional[str], when: datetime) ->
 def compute(conn, now: Optional[datetime] = None) -> Dict:
     now = now or datetime.now()
     rows: List[Dict] = []
-    for b in conn.execute("SELECT * FROM bookings ORDER BY closed, eta_pod").fetchall():
+    # vessel-only shipments have no line ETA to compare
+    for b in conn.execute("SELECT * FROM bookings WHERE COALESCE(scac,'')!='VSSL' ORDER BY closed, eta_pod").fetchall():
         b = dict(b)
         v = conn.execute("SELECT * FROM vessels WHERE imo=? OR name=? ORDER BY imo=? DESC LIMIT 1",
                          (b["vessel_imo"], b["vessel"], b["vessel_imo"])).fetchone() if (b["vessel_imo"] or b["vessel"]) else None

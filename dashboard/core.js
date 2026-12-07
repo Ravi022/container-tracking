@@ -68,7 +68,7 @@ function showLogin(){
 
 /* ---------- ship facts shared by the map popups and the vessel pages ---------- */
 const ageTxt=h=>h==null?'n/a':h<1?Math.max(1,Math.round(h*60))+' min':h<48?(Math.round(h*10)/10)+' h':Math.round(h/24)+' days';
-const srcName=x=>x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':'AIS';
+const srcName=x=>x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':x==='VAPI'?'AIS (VesselAPI)':'AIS';
 const ageClass=h=>h==null?'':h<12?'ok':h<48?'warn':'crit';
 function shipFacts(p){
   const r=[];

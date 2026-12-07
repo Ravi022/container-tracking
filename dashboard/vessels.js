@@ -118,7 +118,7 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${v.lat!=null?`<span class="tag ${ageClass(v.age_h)}">${ageTxt(v.age_h)} ago</span><span class="sub">${esc(srcName(v.pos_src))}</span>`:'<span class="muted">No position</span>'}</td>
     <td>${v.lat!=null?v.lat.toFixed(2)+', '+v.lon.toFixed(2)+'<span class="sub">'+esc(v.zone||'')+'</span>':''}</td>
     <td>${v.speed_knots!=null?v.speed_knots+' kn':''}<span class="sub">${esc(v.navstat_name||'')}</span></td>
-    <td>${esc(v.destination||'')}<span class="sub">${v.eta_predicted?'predicted '+fdt(v.eta_predicted):v.eta_ais?'ship ETA '+fdt(v.eta_ais):''}</span></td>
+    <td>${esc(v.destination||'')}<span class="sub">${(()=>{const e=v.eta_predicted||v.eta_ais;if(!e)return'';const old=dt(e)<Date.now()-864e5;return (v.eta_predicted?'predicted ':'ship ETA ')+fdt(e)+(old?' <span class="tag warn">out of date</span>':'')})()}</span></td>
     <td>${v.distance_remaining!=null?num(v.distance_remaining)+' nm':''}</td><td>${esc(v.last_port||'')}<span class="sub">${v.last_departed?'left '+fdt(v.last_departed):''}</span></td>
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
