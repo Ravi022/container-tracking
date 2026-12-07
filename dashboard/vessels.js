@@ -126,7 +126,7 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     ${missingCard(ms.ships,ms.auto)}${quotaCard(r.api)}
     <div class="card"><h3>Track a vessel without a booking</h3><div class="pad"><p class="muted" style="margin:0 0 10px">For bulk or break-bulk cargo with no container booking. Only the ship's position is tracked; nothing is asked from the container vendor.</p>
       <div class="bar" style="margin:0"><input id="voName" placeholder="Ship name, e.g. COSMIC OAK" style="min-width:200px"><input id="voImo" placeholder="IMO (7 digits)" style="width:140px"><input id="voMmsi" placeholder="MMSI (9 digits)" style="width:150px"><input id="voPol" placeholder="Loading port (optional)" style="width:170px"><input id="voPod" placeholder="Destination (optional)" style="width:170px"><button class="btn pri" id="voAdd">Add vessel</button></div></div></div>${etaCompareCard(cmp)}
-    <div class="card"><h3>Ships carrying open shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Ships carrying ongoing shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
     ${oth.length?`<div class="card"><h3>Other ships seen before (${oth.length})</h3><div class="wrap"><table>${head}<tbody>${oth.map(row).join('')}</tbody></table></div></div>`:''}
     <div class="bar"><a class="btn" href="/api/export/vessel_positions.csv">Export all stored positions CSV</a></div>`);
   $('#voAdd').onclick=async()=>{const bt=$('#voAdd');bt.disabled=true;
@@ -149,7 +149,7 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
 
 /* ships on open shipments that have no IMO/MMSI yet: they cannot be tracked until someone adds the numbers */
 function missingCard(ships,auto){
-  if(!ships.length)return `<div class="card"><div class="pad" style="display:flex;gap:10px;align-items:center"><span class="tag ok">All set</span><span class="muted">Every ship on an open shipment has its IMO and MMSI, so each can be tracked.</span></div></div>`;
+  if(!ships.length)return `<div class="card"><div class="pad" style="display:flex;gap:10px;align-items:center"><span class="tag ok">All set</span><span class="muted">Every ship on an ongoing shipment has its IMO and MMSI, so each can be tracked.</span></div></div>`;
   return `<div class="card" style="border-color:var(--warn)"><h3>Ships that cannot be tracked yet (${ships.length})<span class="r muted" style="font-size:12.5px">add their numbers once and they are tracked from then on${auto?` <button class="btn sm" id="autoLookup">Try automatic lookup</button>`:''}</span></h3>
     <p class="muted" style="margin:0 14px 8px;font-size:12.5px">The container vendor gives the ship's name only. Find the IMO (7 digits) and MMSI (9 digits) for this exact ship, for example on a ship-tracking website, and type them in. They are checked against the position service before they are saved, and nothing is saved if they belong to another ship.</p>
     <div class="wrap"><table><thead><tr><th>Ship</th><th>Shipments</th><th>IMO</th><th>MMSI</th><th></th></tr></thead><tbody>

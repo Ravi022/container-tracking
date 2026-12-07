@@ -42,9 +42,9 @@ page(/^#\/?$/,'overview',async quiet=>{
   const PK={'At plant':'var(--idle)','By Rail':'var(--sea)','At POL':'var(--idle)','':'var(--idle)','Mid Sea':'var(--sea)','Transshipment':'var(--hub)','At POD':'var(--ok)','Delivered':'var(--brand)','other':'var(--warn)'};
   const sN=k=>stats.filter(x=>x[0]===k).reduce((n,x)=>n+x[1],0);
   const noShip=open.filter(b=>b.ship_missing);
-  setView(`<h2 class="pg">Overview</h2><p class="pgsub">Every open shipment at a glance.</p>
+  setView(`<h2 class="pg">Overview</h2><p class="pgsub">Every ongoing shipment at a glance.</p>
     ${noShip.length?`<a href="#/vessels" class="card" style="display:block;text-decoration:none;color:inherit;border-color:var(--warn);margin-bottom:12px"><div class="pad"><span class="tag warn">Action needed</span> <b>${new Set(noShip.map(b=>b.vessel)).size} ship(s) cannot be tracked yet</b> <span class="muted">(${noShip.length} shipment${noShip.length>1?'s':''}). Add their IMO and MMSI on the Vessels page.</span></div></a>`:''}
-    <div class="tiles">${t('Open shipments',open.length,total+' containers in total','var(--brand)','#/shipments?status=all','box')+
+    <div class="tiles">${t('Ongoing shipments',open.length,total+' containers in total','var(--brand)','#/shipments?status=all','box')+
       t('At sea',sN('Mid Sea'),'Containers on a ship now','var(--sea)','#/shipments?status=Mid%20Sea','ship')+
       t('At transshipment port',sN('Transshipment'),'Waiting for the next ship','var(--hub)','#/shipments?status=Transshipment','hub')+
       t('At destination',sN('At POD')+sN('Delivered'),'Arrived or delivered','var(--ok)','#/shipments?status=At%20POD,Delivered','pin')+

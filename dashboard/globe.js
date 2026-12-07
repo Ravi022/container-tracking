@@ -129,7 +129,7 @@ page(/^#\/globe$/,'globe',async quiet=>{
   document.addEventListener('fullscreenchange',fit);
   const cnt=k=>all.filter(b=>(b.status||'Not started')===k).length;
   api('/api/bookings').then(bk=>{const late=bk.filter(b=>b.eta_pod&&b.eta_pod_original&&days(b.eta_pod,b.eta_pod_original)>0).length;
-    $('#glbOver').innerHTML=[['Open shipments',all.length],['At sea',cnt('Mid Sea')+cnt('At sea')],['In transshipment',cnt('Transshipment')],['At destination',cnt('At POD')],['ETA later than first promised',late]].map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}).catch(()=>{});
+    $('#glbOver').innerHTML=[['Ongoing shipments',all.length],['At sea',cnt('Mid Sea')+cnt('At sea')],['In transshipment',cnt('Transshipment')],['At destination',cnt('At POD')],['ETA later than first promised',late]].map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}).catch(()=>{});
   g.onZoom(v=>stage.classList.toggle('zoomed',v.altitude<1.35));
   g.onGlobeClick(()=>{if(sel)pick(null)});
   chips();paint();
