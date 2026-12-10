@@ -290,7 +290,8 @@ def poll_all(conn, db_path: str, cfg: Dict, now: Optional[datetime] = None, forc
     res = {"vessels": len(ships), "polled": 0, "new_positions": 0, "gap_minutes": round(gap), "remaining": st.get("remaining")}
     for v in ships:
         t = parse(last.get(v["imo"]))
-        own_gap = gap * min(4, 1 + int(streak.get(v["imo"], 0)))
+        # quiet ships wait longer, but never past `max_gap_minutes` (default 2 days) unless the quota forces it
+        own_gap = max(gap, min(gap * min(4, 1 + int(streak.get(v["imo"], 0))), float(zc.get("max_gap_minutes", 2880))))
         if not force and t and (now - t).total_seconds() / 60 < own_gap:
             continue
         if st.get("remaining") is not None and st["remaining"] <= int(zc.get("reserve_calls", 25)) and not force:
