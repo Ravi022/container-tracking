@@ -1266,3 +1266,36 @@ class ShipLookupByNameTest(unittest.TestCase):
                         {"name": "MAERSK IYO", "imo": "1234567", "mmsi": "123", "type": "Tug", "typespecific": "Tug"}]
         c = vesselids._dd_candidates(FakeDD(), "Maersk Iyo")
         self.assertEqual([(x["imo"], x["mmsi"]) for x in c], [("9945813", "563195300")])
+
+
+class AddByNumberTest(unittest.TestCase):
+    def _db(self):
+        from tracker import db as _db
+        import tempfile, os as _os
+        return _db.connect(_os.path.join(tempfile.mkdtemp(), "t.db"))
+
+    def test_booking_number_only(self):
+        from tracker import actions
+        c = self._db()
+        bid = actions.add_booking(c, {"_scac": {}}, {"booking_no": "CCUG99999999"})
+        row = c.execute("SELECT liner, scac FROM bookings WHERE id=?", (bid,)).fetchone()
+        self.assertEqual((row[0], row[1]), (None, None))
+        with self.assertRaises(actions.ActionError):
+            actions.add_booking(c, {"_scac": {}}, {"booking_no": "X1", "liner": "NOSUCHLINE"})
+
+    def test_bulk_vessels(self):
+        from tracker import actions
+        from unittest import mock
+        c = self._db()
+        reg = {"9353747": [{"name": "WIEBKE_SCHEPERS", "imo": "9353747", "mmsi": "305510000"}],
+               "563195300": [{"name": "MAERSK IYO", "imo": "9945813", "mmsi": "563195300"}]}
+        with mock.patch("tracker.vesselids.save", lambda conn, cfg, name, imo, mmsi, verify=True, **k: {"imo": imo, "mmsi": mmsi}):
+            r = actions.add_vessel_bulk(c, {}, "9353747\n563195300\nIMO 9353747 MMSI 111111111\n12345\n9353748", lambda q: reg.get(q, []), pause=0)
+        st = [(x["status"], x.get("name")) for x in r["results"]]
+        self.assertEqual(st[0], ("added", "WIEBKE SCHEPERS"))
+        self.assertEqual(st[1], ("added", "MAERSK IYO"))
+        self.assertEqual(r["results"][1]["imo"], "9945813")
+        self.assertEqual(st[2][0], "error")             # numbers that do not belong together
+        self.assertEqual(st[3][0], "error")             # no 7- or 9-digit number
+        self.assertEqual(st[4][0], "error")             # bad IMO check digit
+        self.assertEqual(r["added"], 2)

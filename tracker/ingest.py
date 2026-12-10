@@ -96,6 +96,12 @@ def _store(conn, b, res, provider, now) -> None:
                      " ON CONFLICT(scac) DO UPDATE SET name=excluded.name, tracking_url=excluded.tracking_url,"
                      " provided_data=excluded.provided_data, fetched_at=excluded.fetched_at",
                      (res.line["scac"], res.line.get("name"), res.line.get("tracking_url"), json.dumps(res.line), iso(now)))
+    if res.line.get("scac") and not b["scac"]:          # added with the booking number only: keep the line the service found
+        vend = str(res.line["scac"]).upper()
+        ours = {"MAEI": "MAEU"}.get(vend, vend)
+        known = conn.execute("SELECT liner FROM bookings WHERE scac=? AND liner IS NOT NULL AND liner<>scac AND id<>? LIMIT 1", (ours, b["id"])).fetchone()
+        conn.execute("UPDATE bookings SET scac=?, liner=COALESCE(NULLIF(liner,''), ?) WHERE id=?",
+                     (ours, known[0] if known else (res.line.get("name") or ours).upper(), b["id"]))
     tr = res.tracking_request
     if tr:
         conn.execute("INSERT INTO tracking_requests(booking_id,vendor_id,status,failed_reason,is_retrying,retry_count,created_at,updated_at)"

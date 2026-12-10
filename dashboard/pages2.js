@@ -83,23 +83,34 @@ page(/^#\/add$/,'add',async quiet=>{
   const [st,tr]=await Promise.all([api('/api/settings'),api('/api/tracking')]);
   const lines=Object.keys(st.scac_map||{});
   const f=(id,label,type='text',extra='',full)=>`<div class="${full?'full':''}"><label for="${id}">${label}</label><input id="${id}" type="${type}" ${extra}></div>`;
-  setView(`<h2 class="pg">Add / Import</h2><p class="pgsub">Add a booking number or load your report. Only the numbers are used: status, ports, dates and container counts come from the shipping line. New shipments are registered with the vendor when you refresh.</p>
+  setView(`<h2 class="pg">Add / Import</h2><p class="pgsub">Type a booking number, or load your report. The shipping line, ports, ships, dates and containers are all fetched automatically.</p>
     <div class="grid2"><div class="card"><h3>Add one shipment</h3><div class="pad"><form id="addForm" class="form">
-      ${f('a_booking_no','Booking number *','text','required')}${f('a_bl_no','B/L number (more reliable, optional)')}
-      <div><label for="a_liner">Shipping line *</label><select id="a_liner">${lines.map(l=>`<option>${esc(l)}</option>`).join('')}<option value="__other">Other (enter code)</option></select></div>
+      ${f('a_booking_no','Booking number *','text','required',1)}
+      <details class="full"><summary class="muted" style="cursor:pointer">More (optional): shipping line, B/L, containers</summary><div class="form" style="margin-top:10px">
+      ${f('a_bl_no','B/L number (optional)')}
+      <div><label for="a_liner">Shipping line</label><select id="a_liner"><option value="">Detect automatically</option>${lines.map(l=>`<option>${esc(l)}</option>`).join('')}<option value="__other">Other (enter code)</option></select></div>
       <div id="scacBox" hidden><label for="a_scac">Line code (SCAC)</label><input id="a_scac" maxlength="5" placeholder="e.g. HDMU"></div>
-      ${f('a_container_nos','Container numbers (optional, comma separated)','text','',1)}
+      ${f('a_container_nos','Container numbers (optional, comma separated)','text','',1)}</div></details>
       <div class="full"><button class="btn pri">Add shipment</button></div></form></div></div>
     <div class="card"><h3>Import your report</h3><div class="pad"><div class="drop" id="drop"><p style="margin-top:0">Drop your Container Tracking Report here (.xlsx or .csv)</p><input type="file" id="file" accept=".xlsx,.csv"><p class="muted" style="font-size:12.5px;margin-bottom:0">Totals rows are skipped. Only booking, line, B/L and container numbers are read; everything else in the file is ignored.</p></div>
       <p><a href="/api/template.xlsx">Download the Excel template</a> with the columns the system reads.</p><div id="impResult"></div></div></div></div>
+    <div class="card"><h3>Add vessel-only shipments in bulk</h3><div class="pad"><p class="muted" style="margin:0 0 8px">For bulk or break-bulk cargo with no container booking. One ship per line: its IMO (7 digits) and/or MMSI (9 digits). The ship's name and the missing number are fetched automatically (free), and each ship is then tracked from its own AIS signal.</p>
+      <textarea id="bulkV" rows="6" style="width:100%;font-family:var(--mono,monospace)" placeholder="9353747 305510000&#10;9245770&#10;563195300"></textarea>
+      <div class="bar" style="margin:8px 0 0"><button class="btn pri" id="bulkVAdd">Add ships</button><span class="muted" id="bulkVCount"></span></div><div id="bulkVRes"></div></div></div>
     <div class="card"><h3>Vendor tracking status<span class="r"><button class="btn sm" id="tSync">Refresh all from shipping lines</button></span></h3><div class="wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>Line</th><th>Tracking status</th><th>Registered</th><th>Last vendor check</th><th></th></tr></thead><tbody>
       ${tr.map(t=>`<tr class="${t.closed?'closed':''}"><td><a href="#/shipments/${t.id}">${esc(t.booking_no)}</a></td>${routeCell(t.pol,t.pod)}<td>${esc(t.liner||'')} <span class="muted mono">${esc(t.scac||'')}</span></td>
       <td>${t.closed?'<span class="tag">Stopped</span>':t.provider_ref?`<span class="tag ${t.status==='failed'?'crit':'ok'}">${esc(t.status||'tracking')}</span>`:'<span class="tag warn">Not registered yet</span>'}${t.failed_reason?'<span class="sub">'+esc(t.failed_reason)+'</span>':''}</td>
       <td>${fdt(t.registered_at)}</td><td>${t.last_sync?ago(t.last_sync):'never'}</td><td>${t.closed?'':`<button class="btn sm" data-sy="${t.id}">Refresh</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No shipments yet.</td></tr>'}</tbody></table></div></div>`);
   $('#a_liner').onchange=e=>{$('#scacBox').hidden=e.target.value!=='__other'};
+  const bv=$('#bulkV'),cnt=()=>{const n=bv.value.split('\n').filter(x=>x.trim()).length;$('#bulkVCount').textContent=n?n+' ship'+(n>1?'s':''):''};bv.oninput=cnt;
+  $('#bulkVAdd').onclick=async()=>{const bt=$('#bulkVAdd');bt.disabled=true;$('#bulkVRes').innerHTML='<p><span class="sp"></span> Looking up the ships</p>';
+    try{const r=await post('/api/vessels/bulk',{text:bv.value});const T={added:['ok','Added'],exists:['','Already tracked'],error:['crit','Not added']};
+      $('#bulkVRes').innerHTML=`<p><b>${r.added} added.</b></p><div class="wrap"><table><thead><tr><th>Line</th><th>Ship</th><th>IMO</th><th>MMSI</th><th>Result</th></tr></thead><tbody>${r.results.map(x=>`<tr><td class="muted">${x.line}</td><td>${x.id?`<a href="#/shipments/${x.id}">${esc(x.name||'')}</a>`:esc(x.name||'')}</td><td class="mono">${esc(x.imo||'')}</td><td class="mono">${esc(x.mmsi||'')}</td><td><span class="tag ${T[x.status][0]}">${T[x.status][1]}</span>${x.note?'<span class="sub">'+esc(x.note)+'</span>':''}</td></tr>`).join('')}</tbody></table></div>`;
+      if(r.added)bv.value=r.results.filter(x=>x.status==='error').map(x=>x.text).join('\n'),cnt();toast(r.added+' ship'+(r.added===1?'':'s')+' added','good')}
+    catch(e){$('#bulkVRes').innerHTML='';toast(e.message,'bad')}bt.disabled=false};
   $('#addForm').onsubmit=async e=>{e.preventDefault();const g=k=>$('#a_'+k).value.trim();const other=g('liner')==='__other';
     try{const r=await post('/api/bookings',{booking_no:g('booking_no'),bl_no:g('bl_no'),liner:other?g('scac'):g('liner'),scac:other?g('scac'):'',container_nos:g('container_nos')});
-      toast('Added. Fetching it from the shipping line now: route, ships and ETA appear in a minute.','good');location.hash='#/shipments/'+r.id;
+      toast('Added. Fetching it from the shipping line now: line, route, ships and ETA appear in a minute.','good');location.hash='#/shipments/'+r.id;
       setTimeout(()=>runSync(r.id).catch(()=>{}),400)}catch(x){toast(x.message,'bad')}};
   const send=async file=>{if(!file)return;$('#impResult').innerHTML='<span class="sp"></span> Reading '+esc(file.name);
     const buf=new Uint8Array(await file.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=0x8000)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));

@@ -73,6 +73,12 @@ class Client:
         d = d.get("detail", d) if isinstance(d, dict) and isinstance(d.get("detail"), dict) else d
         return [r for r in ((d or {}).get("results") or []) if isinstance(r, dict)]
 
+    def ids(self, imo_or_mmsi: str) -> List[Dict]:
+        """Ships registered with this IMO or MMSI (free, no credit): each {name, imo, mmsi}."""
+        d = self.get("/vessels-by-imo-or-mmsi", {"imo_or_mmsi": imo_or_mmsi})
+        d = d.get("detail", d) if isinstance(d, dict) and isinstance(d.get("detail"), dict) else d
+        return [r for r in ((d or {}).get("vessels") or []) if isinstance(r, dict)]
+
     def by_name(self, name: str) -> List[Dict]:
         """Ships called `name` (1 credit): each {name, imo, mmsi, country, type, callsign, typespecific}."""
         d = self.get("/vessels-by-vessel-name", {"name": "_".join(name.split())})

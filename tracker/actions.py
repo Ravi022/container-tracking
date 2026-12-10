@@ -6,7 +6,7 @@ import os
 import re
 import tempfile
 from datetime import datetime
-from typing import Dict, Optional
+from typing import List, Dict, Optional
 
 from .db import iso
 from .importer import import_file, split_pod, to_date
@@ -68,6 +68,84 @@ def add_vessel_shipment(conn, cfg: Dict, data: Dict) -> Dict:
     return {"ok": True, "id": cur.lastrowid, "name": name, "imo": saved["imo"], "mmsi": saved["mmsi"]}
 
 
+def parse_vessel_lines(text: str) -> List[Dict]:
+    """One ship per line: any of IMO (7 digits), MMSI (9 digits) and a name, in any order, separated by spaces, commas or tabs."""
+    from .vesselids import imo_ok
+    out = []
+    for n, line in enumerate(str(text or "").splitlines(), 1):
+        raw = line.strip()
+        if not raw:
+            continue
+        imo = mmsi = None
+        words = []
+        for tok in re.split(r"[\s,;\t]+", raw):
+            t = tok.upper().replace("IMO", "").replace("MMSI", "").strip(":")
+            if t.isdigit() and len(t) == 7 and imo is None:
+                imo = t
+            elif t.isdigit() and len(t) == 9 and mmsi is None:
+                mmsi = t
+            elif tok:
+                words.append(tok)
+        name = " ".join(w for w in words if not re.fullmatch(r"(?i)imo:?|mmsi:?", w)).strip().upper() or None
+        err = None
+        if not imo and not mmsi:
+            err = "No IMO (7 digits) or MMSI (9 digits) found"
+        elif imo and not imo_ok(imo):
+            err = "IMO %s is not valid (check digit)" % imo
+        out.append({"line": n, "text": raw, "imo": imo, "mmsi": mmsi, "name": name, "error": err})
+    return out
+
+
+def add_vessel_bulk(conn, cfg: Dict, text: str, lookup=None, pause: float = 1.3) -> Dict:
+    """Add many vessel-only shipments. Missing name or number is fetched by `lookup(imo_or_mmsi) -> [{name, imo, mmsi}]`
+    (Data Docked's free search). Each line is reported: added, already tracked, or why it was not added."""
+    import time
+    rows = parse_vessel_lines(text)
+    if not rows:
+        raise ActionError("Enter at least one ship: IMO and/or MMSI, one ship per line")
+    if len(rows) > 50:
+        raise ActionError("At most 50 ships at a time")
+    res = []
+    for i, r in enumerate(rows):
+        out = {"line": r["line"], "text": r["text"], "imo": r["imo"], "mmsi": r["mmsi"], "name": r["name"]}
+        if r["error"]:
+            res.append(dict(out, status="error", note=r["error"]))
+            continue
+        if (not r["name"] or not r["imo"] or not r["mmsi"]) and lookup is not None:
+            try:
+                if i and pause:
+                    time.sleep(pause)
+                found = lookup(r["imo"] or r["mmsi"])
+                pick = [f for f in found if (not r["imo"] or str(f.get("imo")) == r["imo"]) and (not r["mmsi"] or str(f.get("mmsi")) == r["mmsi"])]
+                if not pick and r["imo"] and r["mmsi"]:
+                    other = [f for f in found if str(f.get("imo")) == r["imo"]]
+                    res.append(dict(out, status="error", note="IMO %s belongs to MMSI %s, not %s. Check the numbers." % (
+                        r["imo"], ", ".join(str(f.get("mmsi")) for f in other) or "?", r["mmsi"])))
+                    continue
+                if len({(str(f.get("imo")), str(f.get("mmsi"))) for f in pick}) > 1:
+                    res.append(dict(out, status="error", note="Several ships use this number (%s). Enter both IMO and MMSI." % "; ".join(
+                        "%s IMO %s MMSI %s" % (f.get("name"), f.get("imo"), f.get("mmsi")) for f in pick[:3])))
+                    continue
+                if pick:
+                    f = pick[0]
+                    out["name"] = out["name"] or " ".join(str(f.get("name") or "").replace("_", " ").split()).upper() or None
+                    out["imo"] = out["imo"] or (str(f.get("imo") or "") or None)
+                    out["mmsi"] = out["mmsi"] or (str(f.get("mmsi") or "") or None)
+            except Exception as e:
+                out["lookup_error"] = str(e)[:120]
+        if not (out["name"] and out["imo"] and out["mmsi"]):
+            miss = [k for k in ("name", "imo", "mmsi") if not out[k]]
+            res.append(dict(out, status="error", note="Could not find the ship's %s%s. Type it on the line." % (
+                " and ".join(m.upper() if m != "name" else m for m in miss), " (" + out["lookup_error"] + ")" if out.get("lookup_error") else "")))
+            continue
+        try:
+            got = add_vessel_shipment(conn, cfg, {"name": out["name"], "imo": out["imo"], "mmsi": out["mmsi"]})
+            res.append(dict(out, status="added", id=got["id"]))
+        except ActionError as e:
+            res.append(dict(out, status="exists" if "already tracked" in str(e) else "error", note=str(e)))
+    return {"results": res, "added": sum(1 for x in res if x["status"] == "added")}
+
+
 def add_booking(conn, cfg: Dict, data: Dict) -> int:
     no = str(data.get("booking_no") or "").strip()
     if not no:
@@ -75,8 +153,9 @@ def add_booking(conn, cfg: Dict, data: Dict) -> int:
     liner = str(data.get("liner") or "").strip()
     key = re.sub(r"[^a-z0-9]", "", liner.lower())
     scac = (data.get("scac") or "").strip().upper() or cfg.get("_scac", {}).get(key)
-    if not scac:
+    if liner and not scac:
         raise ActionError("Unknown shipping line '%s'. Pick one from the list or enter its 4-letter SCAC code." % liner)
+    scac = scac or None                     # no line given: the tracking service detects it from the number, the sync fills it in
     port, country = split_pod(data.get("pod") or "")
     row = conn.execute("SELECT id FROM bookings WHERE booking_no=?", (no,)).fetchone()
     now = iso(datetime.now())
@@ -84,7 +163,7 @@ def add_booking(conn, cfg: Dict, data: Dict) -> int:
         raise ActionError("Booking %s already exists" % no)
     cur = conn.execute(
         "INSERT INTO bookings(booking_no, bl_no, liner, scac, pol, pod, country, n_containers, flow, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (no, (data.get("bl_no") or "").strip() or None, liner.upper() or scac, scac, (data.get("pol") or "").strip() or None,
+        (no, (data.get("bl_no") or "").strip() or None, liner.upper() or scac or None, scac, (data.get("pol") or "").strip() or None,
          port or None, country or None, int(data.get("n_containers") or 1), data.get("flow") or "Export", now))
     bid = cur.lastrowid
     conn.commit()
