@@ -51,6 +51,13 @@ def _run_sync(db_path: str, cfg: dict, only: int = None) -> None:
         c = connect(db_path)
         try:
             stats = ingest.sync(c, get_provider((cfg or {}).get("provider", "terminal49"), cfg or {}), only=only)
+            try:                                       # ships named by this sync get their IMO/MMSI straight away
+                from . import vesselids
+                found = vesselids.lookup_new_ships(c, cfg or {}, db_path)
+                if found and found.get("saved"):
+                    stats = dict(stats, ships_found=found["saved"])
+            except Exception as e:
+                stats = dict(stats, ship_lookup_error=str(e)[:200])
             alerts.refresh_alerts(c, datetime.now(), alerts.settings(cfg))
             JOB.update(stats=stats, error=None)
         finally:
@@ -429,7 +436,9 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                                   {"Content-Disposition": 'attachment; filename="container-report-%s.xlsx"' % stamp})
             if path == "/api/ceo-summary":
                 from . import insights
-                return self._json(insights.summary(conn, datetime.now(), cfg.get("thresholds")))
+                from .schedule import DEFAULTS as _SD
+                hrs = float(dict(_SD, **(cfg.get("schedule") or {}))["summary_hours"])
+                return self._json(insights.summary_cached(conn, datetime.now(), db_path, cfg.get("thresholds"), hrs))
             if path == "/api/delays":
                 from . import insights
                 return self._json({"delays": insights.delays(conn, datetime.now()), "reliability": insights.reliability(conn, datetime.now())})

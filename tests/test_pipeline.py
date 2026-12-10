@@ -1240,3 +1240,29 @@ class DestinationReaderTest(unittest.TestCase):
         self.assertEqual(d.read(c, "LKCMBOD=>GHTMAMP2")["name"], "Tema, Ghana")
         c.execute("INSERT INTO dest_aliases(raw, locode) VALUES (?,?)", (d.norm("for orders"), "SGSIN"))
         self.assertEqual(d.read(c, "For  orders")["code"], "SGSIN")      # taught once, read the same way after
+
+
+class ScheduleTimingTest(unittest.TestCase):
+    def test_summary_6h_mail_only_8am(self):
+        from datetime import datetime as D
+        from tracker.schedule import due, DEFAULTS
+        st = {"last_sync": "2026-12-10T07:30:00", "last_summary": "2026-12-10T03:00:00", "last_digest": "2026-12-09T08:05:00"}
+        self.assertTrue(due(st, D(2026, 12, 10, 8, 5), DEFAULTS)["digest"])
+        self.assertFalse(due(st, D(2026, 12, 10, 14, 0), DEFAULTS)["digest"])       # missed 8:00 -> no afternoon mail
+        self.assertFalse(due(st, D(2026, 12, 10, 7, 59), DEFAULTS)["digest"])
+        self.assertTrue(due(st, D(2026, 12, 10, 9, 1), dict(DEFAULTS, digest_hour=9))["digest"])
+        self.assertTrue(due(st, D(2026, 12, 10, 9, 0), DEFAULTS)["summary"])         # 6 h after 03:00
+        self.assertFalse(due(dict(st, last_summary="2026-12-10T10:00:00"), D(2026, 12, 10, 15, 0), DEFAULTS)["summary"])
+
+
+class ShipLookupByNameTest(unittest.TestCase):
+    def test_data_docked_name_match(self):
+        from tracker import vesselids
+
+        class FakeDD:
+            def by_name(self, name):
+                return [{"name": "MAERSK IYO", "imo": "9945813", "mmsi": "563195300", "type": "Cargo", "typespecific": "Container Ship"},
+                        {"name": "MAERSK IYO II", "imo": "9945813", "mmsi": "563195301", "type": "Cargo", "typespecific": "Container Ship"},
+                        {"name": "MAERSK IYO", "imo": "1234567", "mmsi": "123", "type": "Tug", "typespecific": "Tug"}]
+        c = vesselids._dd_candidates(FakeDD(), "Maersk Iyo")
+        self.assertEqual([(x["imo"], x["mmsi"]) for x in c], [("9945813", "563195300")])

@@ -68,6 +68,9 @@ function showLogin(){
 
 /* ---------- ship facts shared by the map popups and the vessel pages ---------- */
 const ageTxt=h=>h==null?'n/a':h<1?Math.max(1,Math.round(h*60))+' min':h<48?(Math.round(h*10)/10)+' h':Math.round(h/24)+' days';
+/* who a piece of data came from, in words people use (the tracking service is never named on screen) */
+const SRC_WORDS={timetocargo:'Shipping line',terminal49:'Shipping line',vendor:'Shipping line',ais:'Ship AIS',manual:'Entered by hand',mock:'Test data'};
+const srcWord=x=>SRC_WORDS[String(x||'').toLowerCase()]||x||'';
 /* the crew's AIS destination, read as a port ('LKCMBOD=>GHTMAMP2' -> Tema, Ghana); hover shows what they typed */
 const destTxt=v=>!v||!v.destination?'':v.dest_name?`<span title="Crew typed: ${esc(v.destination)}">${esc(v.dest_name)}</span>`:esc(v.destination);
 const srcName=(x,pv)=>(x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':x==='VAPI'?'AIS (VesselAPI)':'AIS')+(pv==='datadocked'?' · Data Docked':pv==='zylalabs'&&x!=='VAPI'?' · Zylalabs':'');

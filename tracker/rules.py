@@ -131,7 +131,7 @@ def evaluate(b: dict, events: List[dict], now: datetime, th: Optional[Dict] = No
     ls = parse(b["last_sync"])
     if ls and (now - ls).total_seconds() > t["stale_hours"] * 3600:
         out.append(Finding("stale", "d%s" % now.date(), "warn", "No fresh tracking data for over %d hours" % t["stale_hours"],
-                           "Last update %s." % ls.strftime("%d %b %H:%M"), "Check the vendor feed or the carrier's website manually."))
+                           "Last update %s." % ls.strftime("%d %b %H:%M"), "Check the shipping line's website manually."))
 
     # 8. things only the container-level data shows
     out += _container_findings(b, events, containers or [], now, t)
@@ -404,7 +404,7 @@ def _container_findings(b, events, containers, now, t) -> List[Finding]:
     out += _empty_return_findings(b, events, now, t, liner, pod)
     if b.get("tracking_stopped"):
         out.append(Finding("tracking_stopped", str(b["tracking_stopped"]), "crit", "Tracking has stopped for this booking",
-                           "The vendor reports: %s." % b["tracking_stopped"], "Re-register the booking or check the number with %s." % liner))
+                           "The shipping line reports: %s." % b["tracking_stopped"], "Re-register the booking or check the number with %s." % liner))
     lc = parse(b.get("line_checked_at"))
     if lc and (now - lc).total_seconds() > t["stale_hours"] * 3600:
         out.append(Finding("line_stale", "d%s" % now.date(), "warn", "The shipping line has not been reachable for over %d hours" % t["stale_hours"],

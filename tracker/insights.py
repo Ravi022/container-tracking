@@ -161,6 +161,32 @@ def summary(conn, now: datetime, th: Dict = None) -> Dict:
             "delays": [{k: d[k] for k in ("booking_no", "pol", "pod", "liner", "first_eta", "eta", "moved_days")} for d in late]}
 
 
+def summary_cached(conn, now: datetime, db_path: str, th: Dict = None, hours: float = 6, fresh: bool = False) -> Dict:
+    """The one-page summary, rebuilt at most every `hours` (a snapshot kept next to the database), so the page stays the same between updates."""
+    import json, os
+    p = os.path.join(os.path.dirname(os.path.abspath(db_path)), "summary_snapshot.json")
+    snap = None
+    if not fresh:
+        try:
+            with open(p, encoding="utf-8") as f:
+                snap = json.load(f)
+            built = parse(snap.get("built_at"))
+            if built is None or now - built >= timedelta(hours=hours) or built > now:
+                snap = None
+        except (OSError, ValueError):
+            snap = None
+    if snap is None:
+        snap = dict(summary(conn, now, th), built_at=now.strftime("%Y-%m-%dT%H:%M:%S"))
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(snap, f)
+        os.replace(tmp, p)
+    built = parse(snap["built_at"])
+    snap["next_update"] = (built + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
+    snap["update_hours"] = hours
+    return snap
+
+
 def summary_email(conn, now: datetime):
     """(subject, text, html) for the morning mail to the CEO."""
     s = summary(conn, now)

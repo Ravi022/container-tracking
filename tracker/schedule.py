@@ -4,10 +4,12 @@ Each run decides what is due, so a missed run (computer asleep) simply catches u
   1. sync     every `sync_hours` (default 4) ask the tracking vendor for the latest on every open booking
      vessels  then fetch live ship positions (each ship at most once per `zylalabs.min_gap_minutes`)
   2. alerts   right after every sync: evaluate the rules and email NEW problems only (duplicates are suppressed)
-  3. digest   once a day, at or after `digest_hour` (default 8, local time)
+  3. summary  the one-page summary is rebuilt every `summary_hours` (default 6)
+  4. digest   the morning emails go out once a day, only during the `digest_hour` hour (default 8:00-8:59, local time);
+              a day the computer is asleep for that whole hour gets no email (no late mail in the afternoon)
 
 State lives in data/schedule_state.json; a lock stops two runs overlapping.
-Settings (config.json):  "schedule": {"sync_hours": 4, "digest_hour": 8}
+Settings (config.json):  "schedule": {"sync_hours": 4, "summary_hours": 6, "digest_hour": 8}
 """
 import fcntl
 import json
@@ -19,7 +21,7 @@ from typing import Callable, Dict, Optional
 from . import alerts, ingest, insights, report
 from .db import connect, iso, parse
 
-DEFAULTS = {"sync_hours": 4, "digest_hour": 8}
+DEFAULTS = {"sync_hours": 4, "summary_hours": 6, "digest_hour": 8}
 
 
 def _state_path(db_path: str) -> str:
@@ -46,8 +48,10 @@ def due(st: Dict, now: datetime, sched: Dict) -> Dict[str, bool]:
     last_sync = parse(st.get("last_sync"))
     last_digest = parse(st.get("last_digest"))
     sync_due = last_sync is None or now - last_sync >= timedelta(hours=float(sched["sync_hours"]))
-    digest_due = now.hour >= int(sched["digest_hour"]) and (last_digest is None or last_digest.date() < now.date())
-    return {"sync": sync_due, "digest": digest_due}
+    digest_due = now.hour == int(sched["digest_hour"]) and (last_digest is None or last_digest.date() < now.date())
+    last_sum = parse(st.get("last_summary"))
+    summary_due = last_sum is None or now - last_sum >= timedelta(hours=float(sched["summary_hours"])) or digest_due
+    return {"sync": sync_due, "digest": digest_due, "summary": summary_due}
 
 
 def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: Optional[datetime] = None,
@@ -66,7 +70,7 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
         st = load_state(db_path)
         d = due(st, now, sched)
         if force:
-            d = {"sync": True, "digest": d["digest"]}
+            d = dict(d, sync=True)
         conn = connect(db_path)
         try:
             if d["sync"]:
@@ -89,9 +93,9 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                     log("sync failed: %s" % e)
                     log(traceback.format_exc())
                 try:
-                    if os.environ.get("VESSELAPI_API_KEY") and not dry_run:
-                        from . import vesselids, vesselapi
-                        result["ship_lookup"] = vesselids.auto_resolve(conn, cfg, db_path, vesselapi.Client(os.environ["VESSELAPI_API_KEY"]))
+                    if not dry_run:
+                        from . import vesselids
+                        result["ship_lookup"] = vesselids.lookup_new_ships(conn, cfg, db_path, now) or {"saved": []}
                         if result["ship_lookup"]["saved"]:
                             log("ship numbers found automatically for: %s" % ", ".join(result["ship_lookup"]["saved"]))
                 except Exception as e:                           # a failed lookup never stops the cycle
@@ -126,6 +130,14 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                 except Exception as e:
                     result["alerts_error"] = str(e)
                     log("alerts failed: %s" % e)
+            if d["summary"] and not dry_run:
+                try:
+                    insights.summary_cached(conn, now, db_path, cfg.get("thresholds"), float(sched["summary_hours"]), fresh=True)
+                    st["last_summary"] = iso(now)
+                    log("summary rebuilt")
+                except Exception as e:
+                    result["summary_build_error"] = str(e)
+                    log("summary rebuild failed: %s" % e)
             if d["digest"]:
                 try:
                     subj, text, html = alerts.compose_digest(conn, now)
@@ -147,7 +159,7 @@ def run_cycle(cfg: dict, db_path: str, root: str, get_provider: Callable, now: O
                 except Exception as e:
                     result["summary_error"] = str(e)
                     log("ceo summary failed: %s" % e)
-            if not any(d.values()):
+            if not (d["sync"] or d["digest"]):
                 log("nothing due (next sync in %.1f h)" % max(0, float(sched["sync_hours"]) - (now - parse(st["last_sync"])).total_seconds() / 3600))
         finally:
             conn.close()

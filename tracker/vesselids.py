@@ -70,8 +70,23 @@ def _candidates(va, name: str, spend) -> List[Dict]:
     return []
 
 
+def _dd_candidates(dd, name: str) -> List[Dict]:
+    """Cargo/container ships called exactly `name` at Data Docked (1 credit), with both numbers known."""
+    want = _norm(name)
+    seen, out = set(), []
+    for r in dd.by_name(name):
+        imo, mmsi = _clean(r.get("imo")), _clean(r.get("mmsi"))
+        kind = ("%s %s" % (r.get("type") or "", r.get("typespecific") or "")).lower()
+        if _norm(r.get("name")) == want and imo_ok(imo) and len(mmsi) == 9 and mmsi.isdigit() \
+                and (not kind.strip() or any(w in kind for w in SHIP_TYPES + ("cargo",))) and (imo, mmsi) not in seen:
+            seen.add((imo, mmsi))
+            out.append({"name": r.get("name"), "imo": imo, "mmsi": mmsi, "type": r.get("typespecific") or r.get("type"),
+                        "flag": r.get("country"), "built": None})
+    return out
+
+
 def auto_resolve(conn, cfg: Dict, db_path: str, va, zyla=None, now: Optional[datetime] = None, budget: int = 100,
-                 retry_days: int = 7, force: bool = False) -> Dict:
+                 retry_days: int = 7, force: bool = False, dd=None) -> Dict:
     """Try to fill in the numbers of every untracked ship by searching its name at VesselAPI.
 
     A pair is saved only when exactly ONE candidate remains AND the position service confirms it is that ship (the same check as
@@ -94,18 +109,26 @@ def auto_resolve(conn, cfg: Dict, db_path: str, va, zyla=None, now: Optional[dat
         if not force and last.get("at") and (now - parse(last["at"])).days < retry_days and last.get("status") != "saved":
             out["skipped"].append(s["name"])
             continue
-        try:
-            cands = _candidates(va, s["name"], spend)
-        except Exception as e:                                   # budget or network: stop the whole run, nothing half-done
-            out["error"] = str(e)
-            break
+        cands, src = [], None
+        if dd is not None:                                       # Data Docked first: name -> IMO + MMSI from the same source
+            try:
+                cands, src = _dd_candidates(dd, s["name"]), "Data Docked"
+                out["dd_credits"] = out.get("dd_credits", 0) + 1
+            except Exception as e:
+                out.setdefault("dd_errors", []).append("%s: %s" % (s["name"], e))
+        if not cands and va is not None:
+            try:
+                cands, src = _candidates(va, s["name"], spend), "VesselAPI"
+            except Exception as e:                               # budget or network: stop the whole run, nothing half-done
+                out["error"] = str(e)
+                break
         entry = {"at": iso(now), "status": "not_found", "note": "No container ship with this exact name was found. Enter the numbers by hand."}
         if len(cands) == 1:
             c = cands[0]
             try:
-                r = save(conn, cfg, s["name"], c["imo"], c["mmsi"], verify=True, client=zyla)
-                entry = {"at": iso(now), "status": "saved", "note": "Found automatically: IMO %s, MMSI %s%s" % (
-                    c["imo"], c["mmsi"], " (confirmed as %s)" % r["confirmed_as"] if r.get("confirmed_as") else "")}
+                r = save(conn, cfg, s["name"], c["imo"], c["mmsi"], verify=src != "Data Docked", client=zyla)
+                entry = {"at": iso(now), "status": "saved", "note": "Found automatically (%s): IMO %s, MMSI %s%s" % (
+                    src, c["imo"], c["mmsi"], " (confirmed as %s)" % r["confirmed_as"] if r.get("confirmed_as") else "")}
                 out["saved"].append(s["name"])
             except ActionError as e:
                 entry = {"at": iso(now), "status": "check_failed", "note": "A match was found (IMO %s, MMSI %s) but it did not pass the check: %s"
@@ -121,6 +144,20 @@ def auto_resolve(conn, cfg: Dict, db_path: str, va, zyla=None, now: Optional[dat
         log[k] = entry
         _save_lookup(db_path, log)
     return out
+
+
+def lookup_new_ships(conn, cfg: Dict, db_path: str, now: Optional[datetime] = None) -> Optional[Dict]:
+    """Find the IMO/MMSI of ships named by the latest sync: Data Docked by name when it has credits, else VesselAPI (free)."""
+    from . import datadocked, vesselapi
+    if not missing(conn):
+        return None
+    dd = datadocked.Client(os.environ["DATADOCKED_API_KEY"]) if datadocked.usable(db_path, cfg) else None
+    va = vesselapi.Client(os.environ["VESSELAPI_API_KEY"]) if os.environ.get("VESSELAPI_API_KEY") else None
+    if dd is None and va is None:
+        return None
+    if "_path" not in cfg:
+        cfg = dict(cfg, _path=os.path.abspath("config.json"))
+    return auto_resolve(conn, cfg, db_path, va, now=now, dd=dd)
 
 
 def imo_ok(s: str) -> bool:

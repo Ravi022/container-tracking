@@ -4,7 +4,7 @@
 page(/^#\/summary$/,'summary',async quiet=>{
   const s=await api('/api/ceo-summary');
   const tile=(l,v,sub,k)=>`<div class="tile" ${k?`style="--k:var(--${k})"`:''}><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub||''}</div></div>`;
-  setView(`<div class="bar" style="justify-content:space-between"><div><h2 class="pg">One-page summary</h2><p class="pgsub">${esc(s.generated_at)}. Everything below is from the shipping lines and tracking vendor.</p></div>
+  setView(`<div class="bar" style="justify-content:space-between"><div><h2 class="pg">One-page summary</h2><p class="pgsub">Updated ${esc(s.generated_at)}, next update ${esc((s.next_update||'').slice(11))} (every ${s.update_hours||6} hours). Emailed daily at 8:00. Everything below is from the shipping lines and ship AIS.</p></div>
       <div><button class="btn" onclick="window.print()">Print / save as PDF</button> <button class="btn pri" id="sumMail">Email it now</button></div></div>
     <div class="tiles">${tile('Shipments on the way',s.shipments)}${tile('Containers',s.containers)}${tile('Critical alerts',s.critical,s.warnings+' warnings',s.critical?'crit':'ok')}${tile('Due in 14 days',s.arrivals_14d_containers,'containers')}</div>
     <div class="grid2"><div class="card"><h3>Where everything is</h3><div class="wrap"><table><thead><tr><th>Status</th><th>Shipments</th><th>Containers</th></tr></thead><tbody>${s.by_status.map(r=>`<tr><td>${esc(r.status)}</td><td>${r.shipments}</td><td>${r.containers}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">Nothing tracked yet</td></tr>'}</tbody></table></div></div>

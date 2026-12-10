@@ -128,4 +128,4 @@ def to_pdf(rep: Dict) -> bytes:
                      "%d shipments  |  %d containers  |  %d late  |  %d need action" % (t["shipments"], t["containers"], t["late"], t["action"]),
                      [(c["label"], c["w"]) for c in rep["columns"]],
                      [([str(r[c["key"]]) for c in rep["columns"]], r["severity"] or ("late" if (r["delay_days"] or 0) >= 2 else "")) for r in rep["rows"]],
-                     "Data from the shipping lines via the tracking vendor, as of " + rep["generated"] + ". ETA @ POL is the actual gate-in date at the loading port. A dash means the line has not reported it.")
+                     "Data from the shipping lines, as of " + rep["generated"] + ". ETA @ POL is the actual gate-in date at the loading port. A dash means the line has not reported it.")

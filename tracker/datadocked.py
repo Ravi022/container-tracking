@@ -73,6 +73,12 @@ class Client:
         d = d.get("detail", d) if isinstance(d, dict) and isinstance(d.get("detail"), dict) else d
         return [r for r in ((d or {}).get("results") or []) if isinstance(r, dict)]
 
+    def by_name(self, name: str) -> List[Dict]:
+        """Ships called `name` (1 credit): each {name, imo, mmsi, country, type, callsign, typespecific}."""
+        d = self.get("/vessels-by-vessel-name", {"name": "_".join(name.split())})
+        d = d.get("detail", d) if isinstance(d, dict) and isinstance(d.get("detail"), dict) else d
+        return [r for r in ((d or {}).get("items") or []) if isinstance(r, dict)]
+
     def location(self, imo_or_mmsi: str) -> Optional[Dict]:
         d = self.get("/get-vessel-location", {"imo_or_mmsi": imo_or_mmsi})
         d = d.get("detail", d) if isinstance(d, dict) and isinstance(d.get("detail"), dict) else d
@@ -295,6 +301,11 @@ def poll_all(conn, db_path: str, cfg: Dict, now: Optional[datetime] = None, forc
     res["credits"] = st.get("credits")
     save_state(db_path, st)
     return res
+
+
+def usable(db_path: str, cfg: Dict) -> bool:
+    """A key is set and the last known credits are above the reserve (a trial or an empty plan is not used)."""
+    return bool(os.environ.get("DATADOCKED_API_KEY")) and (load_state(db_path).get("credits") or 0) > int(settings(cfg)["reserve_credits"])
 
 
 def poll_one(conn, db_path: str, v: Dict, now: Optional[datetime] = None) -> Dict:
