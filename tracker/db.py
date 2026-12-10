@@ -193,6 +193,7 @@ MIGRATIONS = {
                    ("pod_arrived_at", "TEXT"), ("pod_discharged_at", "TEXT"), ("full_out_at", "TEXT"),
                    ("terminal_location", "TEXT"), ("info", "TEXT")],
     "ports": [("terminals", "TEXT")],
+    "vessel_positions": [("provider", "TEXT")],
     "vessels": [("callsign", "TEXT"), ("ship_type", "INTEGER"), ("length_m", "REAL"), ("beam_m", "REAL"),
                 ("draught", "REAL"), ("navstat", "INTEGER"), ("course", "REAL"), ("pos_src", "TEXT"), ("zone", "TEXT"),
                 ("eca", "INTEGER"), ("destination", "TEXT"), ("dest_locode", "TEXT"), ("eta_ais", "TEXT"),
@@ -201,7 +202,7 @@ MIGRATIONS = {
                 ("manager", "TEXT"), ("class_society", "TEXT"), ("max_draught", "REAL"), ("gt", "INTEGER"),
                 ("nt", "INTEGER"), ("dwt", "INTEGER"), ("teu", "INTEGER"),
                 ("last_port", "TEXT"), ("last_port_locode", "TEXT"), ("last_port_country", "TEXT"),
-                ("last_departed", "TEXT"), ("master_at", "TEXT"), ("checked_at", "TEXT")],
+                ("last_departed", "TEXT"), ("master_at", "TEXT"), ("checked_at", "TEXT"), ("pos_provider", "TEXT")],
     "events": [("raw_name", "TEXT"), ("data_source", "TEXT"), ("tz", "TEXT"), ("ts_utc", "TEXT"), ("vessel", "TEXT"), ("voyage", "TEXT"), ("locode", "TEXT"), ("lat", "REAL"), ("lon", "REAL")],
 }
 

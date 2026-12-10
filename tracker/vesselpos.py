@@ -171,9 +171,10 @@ def store(conn, p: Dict, now: datetime) -> bool:
         return False
     cur = conn.execute(
         "INSERT OR IGNORE INTO vessel_positions(imo,ts,ts_utc,lat,lon,speed_knots,course,heading,navstat,src,zone,eca,draught,"
-        "destination,dest_locode,eta_ais,eta_predicted,distance_remaining,fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "destination,dest_locode,eta_ais,eta_predicted,distance_remaining,fetched_at,provider) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (p["imo"], p["ts"], p["ts_utc"], p["lat"], p["lon"], p["speed"], p["course"], p["heading"], p["navstat"], p["src"], p["zone"],
-         p["eca"], p["draught"], p["destination"], p["dest_locode"], p["eta_ais"], p["eta_predicted"], p["distance_remaining"], iso(now)))
+         p["eca"], p["draught"], p["destination"], p["dest_locode"], p["eta_ais"], p["eta_predicted"], p["distance_remaining"], iso(now),
+         p.get("provider", "zylalabs")))
     new = cur.rowcount > 0
     row = conn.execute("SELECT position_ts FROM vessels WHERE imo=?", (p["imo"],)).fetchone()
     if row is None:
@@ -183,10 +184,10 @@ def store(conn, p: Dict, now: datetime) -> bool:
         conn.execute(
             "UPDATE vessels SET lat=?, lon=?, speed_knots=?, heading=?, position_ts=?, course=?, navstat=?, pos_src=?, zone=?, eca=?,"
             " draught=?, destination=?, dest_locode=?, eta_ais=?, eta_predicted=?, distance_remaining=?, callsign=COALESCE(?,callsign),"
-            " ship_type=COALESCE(?,ship_type), length_m=COALESCE(?,length_m), beam_m=COALESCE(?,beam_m), checked_at=? WHERE imo=?",
+            " ship_type=COALESCE(?,ship_type), length_m=COALESCE(?,length_m), beam_m=COALESCE(?,beam_m), checked_at=?, pos_provider=? WHERE imo=?",
             (p["lat"], p["lon"], p["speed"], p["heading"], p["ts"], p["course"], p["navstat"], p["src"], p["zone"], p["eca"],
              p["draught"], p["destination"], p["dest_locode"], p["eta_ais"], p["eta_predicted"], p["distance_remaining"],
-             p["callsign"], p["ship_type"], p["length_m"], p["beam_m"], iso(now), p["imo"]))
+             p["callsign"], p["ship_type"], p["length_m"], p["beam_m"], iso(now), p.get("provider", "zylalabs"), p["imo"]))
     m = p.get("master")
     if m:
         conn.execute("UPDATE vessels SET flag=?, vessel_type=?, built=?, builder=?, owner=?, manager=?, class_society=?, max_draught=?,"
@@ -195,7 +196,8 @@ def store(conn, p: Dict, now: datetime) -> bool:
                       m["gt"], m["nt"], m["dwt"], m["teu"], m["length_m"], m["beam_m"], iso(now), p["imo"]))
     v = p.get("voyage")
     if v:
-        conn.execute("UPDATE vessels SET last_port=?, last_port_locode=?, last_port_country=?, last_departed=? WHERE imo=?",
+        conn.execute("UPDATE vessels SET last_port=COALESCE(?,last_port), last_port_locode=COALESCE(?,last_port_locode),"
+                     " last_port_country=COALESCE(?,last_port_country), last_departed=COALESCE(?,last_departed) WHERE imo=?",
                      (v["last_port"], v["last_port_locode"], v["last_port_country"], v["last_departed"], p["imo"]))
     conn.commit()
     return new
@@ -275,19 +277,39 @@ def poll_vessel(conn, client: Client, v: Dict, now: datetime, st: Dict, log: Cal
 def poll_all(conn, db_path: str, cfg: Dict, now: Optional[datetime] = None, force: bool = False,
              log: Callable[[str], None] = print) -> Dict:
     now = now or datetime.now()
+    dd = None
+    if os.environ.get("DATADOCKED_API_KEY"):            # main source: Data Docked, all due ships in one bulk call
+        from . import datadocked
+        try:
+            dd = datadocked.poll_all(conn, db_path, cfg, now, force=force, log=log)
+        except Exception as e:                           # never let it stop the Zylalabs backup
+            dd = {"error": str(e)}
     key = os.environ.get("ZYLALABS_API_KEY", "")
     if not key:
-        return {"skipped": "ZYLALABS_API_KEY is not set"}
+        vessel_only_sync(conn, now)
+        return {"datadocked": dd} if dd else {"skipped": "no vessel data source is set (DATADOCKED_API_KEY or ZYLALABS_API_KEY)"}
     zc = cfg.get("zylalabs") or {}
     st = load_state(db_path)
     if st.get("blocked"):
-        return {"skipped": "stopped after: %s. Fix the cause, then delete data/zyla_state.json's 'blocked' entry." % st["blocked"]}
+        vessel_only_sync(conn, now)
+        return {"datadocked": dd, "zylalabs": "stopped after: %s" % st["blocked"]} if dd else \
+            {"skipped": "stopped after: %s. Fix the cause, then delete data/zyla_state.json's 'blocked' entry." % st["blocked"]}
     ships = active_vessels(conn)
+    from .datadocked import settings as dd_settings
+    dd_live = bool(dd) and not any(k in dd for k in ("skipped", "error", "errors")) and \
+        (dd.get("credits") or 0) > int(dd_settings(cfg)["reserve_credits"])      # on a trial or out of credits: Zylalabs stays main
+    if dd_live:
+        # Zylalabs is only the satellite backup now: ships no coastal receiver has seen for `backup_after_hours`
+        limit = now - timedelta(hours=float(zc.get("backup_after_hours", 72)))
+        ships = [v for v in (dict(r) for r in (conn.execute("SELECT * FROM vessels WHERE imo=?", (x["imo"],)).fetchone() for x in ships)) if v]
+        ships = [v for v in ships if not parse(v.get("position_ts")) or parse(v["position_ts"]) < limit]
     gap = min_gap_minutes(st, len(ships), now, zc)
     last = st.setdefault("last_poll", {})
     streak = st.setdefault("no_news", {})              # polls in a row that brought nothing new, per ship
     client = Client(key)
     res = {"vessels": len(ships), "polled": 0, "new_positions": 0, "gap_minutes": round(gap), "remaining": st.get("remaining")}
+    if dd is not None:
+        res["datadocked"] = dd
     for v in ships:
         t = parse(last.get(v["imo"]))
         # quiet ships wait longer, but never past `max_gap_minutes` (default 2 days) unless the quota forces it

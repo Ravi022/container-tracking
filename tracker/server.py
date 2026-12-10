@@ -647,10 +647,21 @@ def _vessel_api_status(conn, cfg, db_path):
     from . import vesselpos
     st = vesselpos.load_state(db_path)
     ships = vesselpos.active_vessels(conn)
-    return {"configured": bool(os.environ.get("ZYLALABS_API_KEY")), "remaining": st.get("remaining"), "limit": st.get("limit"),
+    from . import datadocked
+    ds, dc = datadocked.load_state(db_path), datadocked.settings(cfg)
+    dd = {"configured": bool(os.environ.get("DATADOCKED_API_KEY")), "credits": ds.get("credits"), "period_end": ds.get("period_end"),
+          "blocked": ds.get("blocked"), "last_poll": ds.get("last_poll", {}), "near_port_hours": dc["near_port_hours"],
+          "normal_hours": dc["normal_hours"], "far_hours": dc["far_hours"], "reserve_credits": dc["reserve_credits"],
+          "stretch": round(datadocked.stretch(ds, len(ships), datetime.now(), dc), 2)}
+    lp = dict(st.get("last_poll", {}))
+    for k, t in dd["last_poll"].items():               # newest poll of each ship from either source
+        if t and (not lp.get(k) or t > lp[k]):
+            lp[k] = t
+    return {"datadocked": dd, "zylalabs_configured": bool(os.environ.get("ZYLALABS_API_KEY")),
+            "configured": bool(os.environ.get("ZYLALABS_API_KEY")) or dd["configured"], "remaining": st.get("remaining"), "limit": st.get("limit"),
             "used": st.get("used"), "period_end": st.get("period_end"), "blocked": st.get("blocked"),
             "gap_minutes": round(vesselpos.min_gap_minutes(st, len(ships), datetime.now(), cfg.get("zylalabs") or {})),
-            "last_poll": st.get("last_poll", {}), "active_vessels": len(ships)}
+            "last_poll": lp, "active_vessels": len(ships)}
 
 
 _vessel_lock = threading.Lock()
@@ -659,8 +670,8 @@ _vessel_lock = threading.Lock()
 def _refresh_vessels(conn, cfg, db_path):
     """'Refresh vessels' button: every active ship's position now (one paid Zylalabs call per ship). Containers are not touched."""
     from . import vesselpos
-    if not os.environ.get("ZYLALABS_API_KEY"):
-        raise actions.ActionError("ZYLALABS_API_KEY is not set in .env")
+    if not os.environ.get("ZYLALABS_API_KEY") and not os.environ.get("DATADOCKED_API_KEY"):
+        raise actions.ActionError("No vessel data source: add DATADOCKED_API_KEY (or ZYLALABS_API_KEY) to .env")
     if not _vessel_lock.acquire(blocking=False):
         raise actions.ActionError("A vessel refresh is already running")
     try:
@@ -678,11 +689,20 @@ def _poll_one(conn, cfg, db_path, imo):
     """Manual refresh of one ship. Costs one paid call, so it is only done on request."""
     from . import vesselpos
     key = os.environ.get("ZYLALABS_API_KEY", "")
-    if not key:
-        raise actions.ActionError("ZYLALABS_API_KEY is not set in .env")
     v = conn.execute("SELECT * FROM vessels WHERE imo=?", (imo,)).fetchone()
     if not v or not v["mmsi"]:
         raise actions.ActionError("Unknown vessel or no MMSI known")
+    if os.environ.get("DATADOCKED_API_KEY"):           # main source: 1 credit
+        from . import datadocked
+        try:
+            r = datadocked.poll_one(conn, db_path, dict(v))
+        except datadocked.DDError as e:
+            raise actions.ActionError(str(e))
+        vesselpos.confirm_departures(conn, log=lambda m: None)
+        vesselpos.vessel_only_sync(conn)
+        return {"ok": True, "new_position": bool(r["new"]), "source": "Data Docked", "credits": r["credits"]}
+    if not key:
+        raise actions.ActionError("No vessel data source: add DATADOCKED_API_KEY (or ZYLALABS_API_KEY) to .env")
     st = vesselpos.load_state(db_path)
     if st.get("blocked"):
         raise actions.ActionError("Vessel polling is stopped: %s" % st["blocked"])

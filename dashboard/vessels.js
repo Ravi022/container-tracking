@@ -26,7 +26,7 @@ function detVessel(d){
     <div class="tile"><div class="l">Ship's own ETA</div><div class="v">${eta?fd(eta):'n/a'}</div><div class="s">${v.eta_predicted?'vendor prediction':'entered by the crew'}</div></div></div>`;
   const live=`<div class="card"><h3>Live status</h3><div class="pad"><div class="kv">
     <div><span>Position</span>${has?v.lat.toFixed(3)+', '+v.lon.toFixed(3):'n/a'}</div>
-    <div><span>Source</span>${has?`<span class="tag ${v.pos_src==='SAT'?'warn':'ok'}">${esc(srcName(v.pos_src))}</span>`:'n/a'}</div>
+    <div><span>Source</span>${has?`<span class="tag ${v.pos_src==='SAT'?'warn':'ok'}">${esc(srcName(v.pos_src,v.pos_provider))}</span>`:'n/a'}</div>
     <div><span>Position time</span>${has?fdt(v.position_ts):'n/a'}</div>
     <div><span>Speed</span>${dash(v.speed_knots,x=>x+' knots')}</div>
     <div><span>Course over ground</span>${dash(v.course,x=>Math.round(x)+'&deg;')}</div>
@@ -56,7 +56,7 @@ function detVessel(d){
     <div><span>Size</span>${v.length_m?v.length_m+' m long, '+(v.beam_m||'?')+' m wide':'<span class="muted">n/a</span>'}</div>
     <div><span>Capacity</span>${v.teu?num(v.teu)+' TEU':'<span class="muted">n/a</span>'}${v.dwt?' &middot; '+num(v.dwt)+' DWT':''}</div>
     <div><span>Tonnage</span>${v.gt?num(v.gt)+' GT':'<span class="muted">n/a</span>'}${v.nt?' &middot; '+num(v.nt)+' NT':''}</div></div></div></div>`;
-  const rows=hist.slice(0,40).map(p=>`<tr><td>${fdt(p.ts)}</td><td><span class="tag ${p.src==='SAT'?'warn':'ok'}">${p.src==='SAT'?'Satellite':'Terrestrial'}</span></td><td class="mono">${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}</td><td>${p.speed_knots!=null?p.speed_knots+' kn':''}</td><td>${p.heading!=null?Math.round(p.heading)+'&deg;':''}</td><td>${esc(NAVNAME[p.navstat]||'')}</td><td>${esc(p.zone||'')}</td><td>${esc(p.destination||'')}</td></tr>`).join('');
+  const rows=hist.slice(0,40).map(p=>`<tr><td>${fdt(p.ts)}</td><td><span class="tag ${p.src==='SAT'?'warn':'ok'}">${p.src==='SAT'?'Satellite':'Terrestrial'}${p.provider==='datadocked'?' · Data Docked':''}</span></td><td class="mono">${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}</td><td>${p.speed_knots!=null?p.speed_knots+' kn':''}</td><td>${p.heading!=null?Math.round(p.heading)+'&deg;':''}</td><td>${esc(NAVNAME[p.navstat]||'')}</td><td>${esc(p.zone||'')}</td><td>${esc(p.destination||'')}</td></tr>`).join('');
   const hst=`<div class="card"><h3>Position history<span class="r"><button class="btn sm" id="vPoll">Get a new position now (uses 1 call)</button> <a class="btn sm" href="/api/export/vessel_positions.csv">Export CSV</a></span></h3>
     <div class="wrap"><table><thead><tr><th>Time</th><th>Source</th><th>Position</th><th>Speed</th><th>Heading</th><th>Status</th><th>Sea area</th><th>Heading for</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="empty">No positions stored yet.</td></tr>'}</tbody></table></div>
     <p class="muted" style="font-size:12.5px;padding:0 16px 12px">Every position we receive is kept. They form the green track on the map.</p></div>`;
@@ -99,11 +99,25 @@ function bindVessel(d,reload){
 }
 
 /* ---------- fleet page ---------- */
+function ddCard(a){
+  const d=a&&a.datadocked;if(!d||!d.configured)return '';
+  const k=d.credits!=null&&d.credits<=d.reserve_credits?1:Math.min(d.stretch||1,20),h=x=>Math.round(x*k*10)/10+' h';
+  return `<div class="card"><h3>Ship positions: Data Docked (main source)</h3><div class="pad"><div class="kv">
+    <div><span>Credits left</span><b>${d.credits==null?'n/a':num(d.credits)}</b> <span class="muted">(1 credit per ship per check; automatic checks stop at ${num(d.reserve_credits)})</span></div>
+    <div><span>Ships near a port are checked every</span>${h(d.near_port_hours)}</div>
+    <div><span>Other ships every</span>${h(d.normal_hours)}</div>
+    <div><span>Ships far out at sea every</span>${h(d.far_hours)} <span class="muted">(coastal receivers cannot see them; the map estimates their position)</span></div>
+    <div><span>Period ends</span>${d.period_end?fd(d.period_end):'n/a'}</div></div>
+    ${d.blocked?`<p class="err" style="margin:12px 0 0">Data Docked is stopped: ${esc(d.blocked)}</p>`:''}
+    ${d.credits!=null&&d.credits<=d.reserve_credits?`<p class="err" style="margin:12px 0 0">Too few credits for automatic checks (${d.credits}). Zylalabs stays the main source until the Data Docked plan is active.</p>`:''}
+    ${d.stretch>1.05&&k>1?`<p class="muted" style="margin:12px 0 0">Gaps are stretched x${d.stretch} so the credits last to the end of the period.</p>`:''}</div></div>`;
+}
 function quotaCard(a){
   if(!a)return '';
   if(!a.configured)return '<div class="card"><div class="pad"><span class="tag warn">Vessel data off</span> Add ZYLALABS_API_KEY to the .env file to get live ship positions.</div></div>';
+  if(!a.zylalabs_configured)return '';
   const pct=a.limit?Math.round(100*(a.limit-(a.remaining==null?a.limit:a.remaining))/a.limit):0;
-  return `<div class="card"><h3>Vessel data plan</h3><div class="pad"><div class="kv">
+  return `<div class="card"><h3>Zylalabs${a.datadocked&&a.datadocked.configured&&a.datadocked.credits>a.datadocked.reserve_credits?' (satellite backup: only ships no coastal receiver has seen for 3 days)':''}</h3><div class="pad"><div class="kv">
     <div><span>Calls left this period</span><b>${a.remaining==null?'n/a':num(a.remaining)}</b> of ${a.limit||'n/a'} <span class="muted">(${pct}% used)</span></div>
     <div><span>Each ship is checked at most every</span>${a.gap_minutes>=120?Math.round(a.gap_minutes/60)+' hours':a.gap_minutes+' minutes'}</div>
     <div><span>Ships being followed</span>${a.active_vessels}</div><div><span>Period ends</span>${a.period_end?fd(a.period_end):'n/a'}</div></div>
@@ -115,7 +129,7 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
   const act=vs.filter(v=>v.active),oth=vs.filter(v=>!v.active&&v.lat!=null);
   const vesLast=Object.values((r.api||{}).last_poll||{}).sort().pop()||null;   // newest Zylalabs poll of any ship
   const row=v=>`<tr><td><b>${esc(v.name)}</b><span class="sub mono">IMO ${esc(v.imo)}</span></td><td>${v.bookings.map(x=>`<span class="mono">${esc(x)}</span>`).join('<br>')||'<span class="muted">none open</span>'}</td>
-    <td>${v.lat!=null?`<span class="tag ${ageClass(v.age_h)}">${ageTxt(v.age_h)} ago</span><span class="sub">${esc(srcName(v.pos_src))}</span>`:'<span class="muted">No position</span>'}</td>
+    <td>${v.lat!=null?`<span class="tag ${ageClass(v.age_h)}">${ageTxt(v.age_h)} ago</span><span class="sub">${esc(srcName(v.pos_src,v.pos_provider))}</span>`:'<span class="muted">No position</span>'}</td>
     <td>${v.lat!=null?v.lat.toFixed(2)+', '+v.lon.toFixed(2)+'<span class="sub">'+esc(v.zone||'')+'</span>':''}</td>
     <td>${v.speed_knots!=null?v.speed_knots+' kn':''}<span class="sub">${esc(v.navstat_name||'')}</span></td>
     <td>${esc(v.destination||'')}<span class="sub">${(()=>{const e=v.eta_predicted||v.eta_ais;if(!e)return'';const old=dt(e)<Date.now()-864e5;return (v.eta_predicted?'predicted ':'ship ETA ')+fdt(e)+(old?' <span class="tag warn">out of date</span>':'')})()}</span></td>
@@ -123,7 +137,7 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
   setView(`<div class="bar" style="justify-content:space-between"><h2 class="pg" style="margin:0">Vessels</h2><div style="display:flex;align-items:center;gap:12px"><span class="muted" id="vesUpd" title="${vesLast?esc(fdt(vesLast)):''}">${vesLast?'Last updated '+ago(vesLast)+' &middot; '+fdt(vesLast):'Not refreshed yet'}</span><button class="btn pri" id="vesRefresh" title="Fetch the latest position of every ship now. Uses one Zylalabs credit per ship.">Refresh vessels</button></div></div><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
-    ${missingCard(ms.ships,ms.auto)}${quotaCard(r.api)}
+    ${missingCard(ms.ships,ms.auto)}${ddCard(r.api)}${quotaCard(r.api)}
     <div class="card"><h3>Track a vessel without a booking</h3><div class="pad"><p class="muted" style="margin:0 0 10px">For bulk or break-bulk cargo with no container booking. Only the ship's position is tracked; nothing is asked from the container vendor.</p>
       <div class="bar" style="margin:0"><input id="voName" placeholder="Ship name, e.g. COSMIC OAK" style="min-width:200px"><input id="voImo" placeholder="IMO (7 digits)" style="width:140px"><input id="voMmsi" placeholder="MMSI (9 digits)" style="width:150px"><input id="voPol" placeholder="Loading port (optional)" style="width:170px"><input id="voPod" placeholder="Destination (optional)" style="width:170px"><button class="btn pri" id="voAdd">Add vessel</button></div></div></div>${etaCompareCard(cmp)}
     <div class="card"><h3>Ships carrying ongoing shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>

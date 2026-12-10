@@ -68,11 +68,11 @@ function showLogin(){
 
 /* ---------- ship facts shared by the map popups and the vessel pages ---------- */
 const ageTxt=h=>h==null?'n/a':h<1?Math.max(1,Math.round(h*60))+' min':h<48?(Math.round(h*10)/10)+' h':Math.round(h/24)+' days';
-const srcName=x=>x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':x==='VAPI'?'AIS (VesselAPI)':'AIS';
+const srcName=(x,pv)=>(x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':x==='VAPI'?'AIS (VesselAPI)':'AIS')+(pv==='datadocked'?' · Data Docked':pv==='zylalabs'&&x!=='VAPI'?' · Zylalabs':'');
 const ageClass=h=>h==null?'':h<12?'ok':h<48?'warn':'crit';
 function shipFacts(p){
   const r=[];
-  r.push(`<b style="color:#15803d">${srcName(p.src)}</b> &middot; ${ageTxt(p.age_h)} old (${fdt(p.as_of)})`);
+  r.push(`<b style="color:#15803d">${srcName(p.src,p.provider)}</b> &middot; ${ageTxt(p.age_h)} old (${fdt(p.as_of)})`);
   const mv=[];if(p.speed!=null)mv.push(p.speed+' kn');if(p.heading!=null)mv.push('heading '+Math.round(p.heading)+'&deg;');else if(p.course!=null)mv.push('course '+Math.round(p.course)+'&deg;');
   if(mv.length)r.push(mv.join(' &middot; '));
   if(p.navstat_name)r.push(esc(p.navstat_name)+(p.zone?' &middot; '+esc(p.zone):'')+(p.eca?' &middot; emission control area':''));
