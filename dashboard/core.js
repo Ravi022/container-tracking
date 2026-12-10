@@ -68,6 +68,8 @@ function showLogin(){
 
 /* ---------- ship facts shared by the map popups and the vessel pages ---------- */
 const ageTxt=h=>h==null?'n/a':h<1?Math.max(1,Math.round(h*60))+' min':h<48?(Math.round(h*10)/10)+' h':Math.round(h/24)+' days';
+/* the crew's AIS destination, read as a port ('LKCMBOD=>GHTMAMP2' -> Tema, Ghana); hover shows what they typed */
+const destTxt=v=>!v||!v.destination?'':v.dest_name?`<span title="Crew typed: ${esc(v.destination)}">${esc(v.dest_name)}</span>`:esc(v.destination);
 const srcName=(x,pv)=>(x==='SAT'?'Satellite AIS':x==='TER'?'Terrestrial AIS':x==='VAPI'?'AIS (VesselAPI)':'AIS')+(pv==='datadocked'?' · Data Docked':pv==='zylalabs'&&x!=='VAPI'?' · Zylalabs':'');
 const ageClass=h=>h==null?'':h<12?'ok':h<48?'warn':'crit';
 function shipFacts(p){
@@ -76,7 +78,7 @@ function shipFacts(p){
   const mv=[];if(p.speed!=null)mv.push(p.speed+' kn');if(p.heading!=null)mv.push('heading '+Math.round(p.heading)+'&deg;');else if(p.course!=null)mv.push('course '+Math.round(p.course)+'&deg;');
   if(mv.length)r.push(mv.join(' &middot; '));
   if(p.navstat_name)r.push(esc(p.navstat_name)+(p.zone?' &middot; '+esc(p.zone):'')+(p.eca?' &middot; emission control area':''));
-  if(p.destination)r.push('Bound for <b>'+esc(p.destination)+'</b>'+(p.eta_ais?', ship ETA '+fdt(p.eta_ais):''));
+  if(p.destination)r.push('Bound for <b>'+destTxt(p)+'</b>'+(p.eta_ais?', ship ETA '+fdt(p.eta_ais):''));
   if(p.eta_predicted)r.push('Predicted ETA '+fdt(p.eta_predicted));
   if(p.distance_remaining!=null)r.push(num(p.distance_remaining)+' nm remaining');
   if(p.draught)r.push('Draught '+p.draught+' m'+(p.max_draught?' of '+p.max_draught+' m':''));

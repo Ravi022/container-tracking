@@ -169,6 +169,10 @@ def store(conn, p: Dict, now: datetime) -> bool:
     """Save a position in the history and refresh the vessel's current row. True if it was new."""
     if not p.get("imo"):
         return False
+    if p.get("destination"):                            # the crew's free text, read as one port code and name
+        from .destinations import read
+        d = read(conn, p["destination"], p.get("dest_locode"))
+        p["dest_locode"], p["dest_name"] = d["code"] or p.get("dest_locode"), d["name"]
     cur = conn.execute(
         "INSERT OR IGNORE INTO vessel_positions(imo,ts,ts_utc,lat,lon,speed_knots,course,heading,navstat,src,zone,eca,draught,"
         "destination,dest_locode,eta_ais,eta_predicted,distance_remaining,fetched_at,provider) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -184,10 +188,10 @@ def store(conn, p: Dict, now: datetime) -> bool:
         conn.execute(
             "UPDATE vessels SET lat=?, lon=?, speed_knots=?, heading=?, position_ts=?, course=?, navstat=?, pos_src=?, zone=?, eca=?,"
             " draught=?, destination=?, dest_locode=?, eta_ais=?, eta_predicted=?, distance_remaining=?, callsign=COALESCE(?,callsign),"
-            " ship_type=COALESCE(?,ship_type), length_m=COALESCE(?,length_m), beam_m=COALESCE(?,beam_m), checked_at=?, pos_provider=? WHERE imo=?",
+            " ship_type=COALESCE(?,ship_type), length_m=COALESCE(?,length_m), beam_m=COALESCE(?,beam_m), checked_at=?, pos_provider=?, dest_name=? WHERE imo=?",
             (p["lat"], p["lon"], p["speed"], p["heading"], p["ts"], p["course"], p["navstat"], p["src"], p["zone"], p["eca"],
              p["draught"], p["destination"], p["dest_locode"], p["eta_ais"], p["eta_predicted"], p["distance_remaining"],
-             p["callsign"], p["ship_type"], p["length_m"], p["beam_m"], iso(now), p.get("provider", "zylalabs"), p["imo"]))
+             p["callsign"], p["ship_type"], p["length_m"], p["beam_m"], iso(now), p.get("provider", "zylalabs"), p.get("dest_name"), p["imo"]))
     m = p.get("master")
     if m:
         conn.execute("UPDATE vessels SET flag=?, vessel_type=?, built=?, builder=?, owner=?, manager=?, class_society=?, max_draught=?,"
@@ -352,8 +356,11 @@ def _port(conn, locode: Optional[str], name: Optional[str]):
     row = conn.execute("SELECT name, lat, lon FROM ports WHERE locode=?", (code,)).fetchone() if code else None
     if row and row["name"]:
         return row["name"], code, row["lat"], row["lon"]
-    xy = PORT_XY.get(code) if code else None
-    return (name or code), code, (xy[0] if xy else None), (xy[1] if xy else None)
+    from .db import PORT_XY as XY2
+    from .destinations import name_of
+    xy = PORT_XY.get(code) or XY2.get(code) if code else None
+    nice = name_of(conn, code)
+    return (nice.split(",")[0] if nice else (name or code)), code, (xy[0] if xy else None), (xy[1] if xy else None)
 
 
 def vessel_only_sync(conn, now: Optional[datetime] = None) -> int:

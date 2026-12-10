@@ -91,7 +91,7 @@ def compute(conn, now: Optional[datetime] = None) -> Dict:
             mine = own_eta(dict(v), [{"ts": p["ts"], "speed_knots": p["speed_knots"]} for p in pos], (pp["lat"], pp["lon"]), now)
         rows.append({"booking_id": b["id"], "booking_no": b["booking_no"], "liner": b["liner"], "pol": b["pol"], "pod": b["pod"], "vessel": v["name"],
                      "status": b["status"], "line_eta": iso(line_now), "line_eta_first": b["eta_pod_original"], "line_changes": max(0, len(hist) - 1),
-                     "ship_destination": v["destination"], "ship_eta": last["ship_eta"] if last else None,
+                     "ship_destination": v["dest_name"] or v["destination"], "ship_eta": last["ship_eta"] if last else None,
                      "ship_eta_kind": last["ship_eta_kind"] if last else None, "drift_days": last["drift_days"] if last else None,
                      "own_eta": mine["eta"] if mine else None, "own_eta_nm": mine["distance_nm"] if mine else None,
                      "kind": kind, "verdict": verdict, "actual_arrival": actual, "series": series[-30:]})

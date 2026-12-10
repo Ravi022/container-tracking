@@ -234,6 +234,8 @@ def make_handler(db_path: str, static_dir: str, cfg: dict = None):
                 return self._json({"started": start_sync(db_path, cfg, only), "job": JOB})
             if path == "/api/vessels/track":
                 return self._json(actions.add_vessel_shipment(conn, cfg, d))
+            if path == "/api/destinations/alias":
+                return self._json(_teach_destination(conn, d))
             if path == "/api/vessels/refresh":
                 return self._json(_refresh_vessels(conn, cfg, db_path))
             if path == "/api/vessels/poll":
@@ -640,7 +642,9 @@ def _vessel_list(conn, cfg, db_path):
         v["n_positions"] = conn.execute("SELECT COUNT(*) FROM vessel_positions WHERE imo=?", (v["imo"],)).fetchone()[0]
         v["bookings"] = [x["booking_no"] for x in conn.execute("SELECT booking_no FROM bookings WHERE closed=0 AND (vessel_imo=? OR vessel=?)", (v["imo"], v["name"]))]
         out.append(v)
-    return {"vessels": out, "api": _vessel_api_status(conn, cfg, db_path)}
+    unread = [{"imo": v["imo"], "name": v["name"], "destination": v["destination"], "dest_locode": v.get("dest_locode")}
+              for v in out if v.get("destination") and not v.get("dest_name") and (v["active"] or v["bookings"])]
+    return {"vessels": out, "api": _vessel_api_status(conn, cfg, db_path), "unread_destinations": unread}
 
 
 def _vessel_api_status(conn, cfg, db_path):
@@ -662,6 +666,23 @@ def _vessel_api_status(conn, cfg, db_path):
             "used": st.get("used"), "period_end": st.get("period_end"), "blocked": st.get("blocked"),
             "gap_minutes": round(vesselpos.min_gap_minutes(st, len(ships), datetime.now(), cfg.get("zylalabs") or {})),
             "last_poll": lp, "active_vessels": len(ships)}
+
+
+def _teach_destination(conn, d):
+    """'This destination text means this port': saved once, then every ship that writes it is read correctly."""
+    import re
+    from . import destinations, vesselpos
+    raw = destinations.norm(d.get("raw"))
+    code = re.sub(r"[^A-Z]", "", str(d.get("code") or "").upper())
+    if not raw:
+        raise actions.ActionError("The destination text is missing")
+    if len(code) != 5:
+        raise actions.ActionError("A port code has 5 letters, for example GHTEM (Tema) or INCCU (Kolkata)")
+    conn.execute("INSERT INTO dest_aliases(raw, locode, added_at) VALUES (?,?,?) ON CONFLICT(raw) DO UPDATE SET locode=excluded.locode,"
+                 " added_at=excluded.added_at", (raw, code, iso(datetime.now())))
+    destinations.apply_all(conn)
+    vesselpos.vessel_only_sync(conn)
+    return {"ok": True, "raw": raw, "code": code, "name": destinations.name_of(conn, code)}
 
 
 _vessel_lock = threading.Lock()

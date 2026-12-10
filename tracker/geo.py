@@ -247,7 +247,7 @@ def _real_position(v: Optional[dict], now: datetime) -> Optional[dict]:
     return {"lat": v["lat"], "lon": v["lon"], "as_of": v["position_ts"], "age_h": round((now - ts).total_seconds() / 3600, 1),
             "src": v.get("pos_src"), "provider": v.get("pos_provider"), "speed": v.get("speed_knots"), "course": v.get("course"), "heading": v.get("heading"),
             "navstat": v.get("navstat"), "navstat_name": _navstat(v.get("navstat")), "zone": v.get("zone"), "eca": v.get("eca"),
-            "draught": v.get("draught"), "max_draught": v.get("max_draught"), "destination": v.get("destination"),
+            "draught": v.get("draught"), "max_draught": v.get("max_draught"), "destination": v.get("destination"), "dest_name": v.get("dest_name"),
             "dest_locode": v.get("dest_locode"), "eta_ais": v.get("eta_ais"), "eta_predicted": v.get("eta_predicted"),
             "distance_remaining": v.get("distance_remaining")}
 

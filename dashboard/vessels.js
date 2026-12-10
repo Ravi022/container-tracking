@@ -37,7 +37,7 @@ function detVessel(d){
     <div><span>Draught now</span>${dash(v.draught,x=>x+' m'+(v.max_draught?' of '+v.max_draught+' m max'+(v.load_pct?' (about '+Math.min(v.load_pct,100)+'% laden)':''):''))}</div></div>
     ${has&&v.age_h>=48?`<p class="err" style="margin:12px 0 0">This ship has not reported for ${ageTxt(v.age_h)}. Its AIS may be off or out of receiver range.</p>`:''}</div></div>`;
   const voy=`<div class="card"><h3>Voyage</h3><div class="pad"><div class="kv">
-    <div><span>Heading for</span>${dash(v.destination)}${v.dest_locode?' <span class="muted mono">'+esc(v.dest_locode)+'</span>':''}</div>
+    <div><span>Heading for</span>${v.destination?destTxt(v):dash(v.destination)}${v.dest_name&&lettersOnly(v.dest_name)!==lettersOnly(v.destination)?' <span class="muted">(crew typed '+esc(v.destination)+')</span>':''}${v.dest_locode?' <span class="muted mono">'+esc(v.dest_locode)+'</span>':''}</div>
     <div><span>Is that your discharge port?</span>${v.destination?(toPod?'<span class="tag ok">Yes, '+esc(b.pod||'')+'</span>':'<span class="tag warn">No, a stop on the way</span>'):'<span class="muted">n/a</span>'}</div>
     <div><span>Ship's ETA (crew)</span>${dash(v.eta_ais,fdt)}</div>
     <div><span>Predicted ETA (vendor)</span>${dash(v.eta_predicted,fdt)}</div>
@@ -132,17 +132,18 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
     <td>${v.lat!=null?`<span class="tag ${ageClass(v.age_h)}">${ageTxt(v.age_h)} ago</span><span class="sub">${esc(srcName(v.pos_src,v.pos_provider))}</span>`:'<span class="muted">No position</span>'}</td>
     <td>${v.lat!=null?v.lat.toFixed(2)+', '+v.lon.toFixed(2)+'<span class="sub">'+esc(v.zone||'')+'</span>':''}</td>
     <td>${v.speed_knots!=null?v.speed_knots+' kn':''}<span class="sub">${esc(v.navstat_name||'')}</span></td>
-    <td>${esc(v.destination||'')}<span class="sub">${(()=>{const e=v.eta_predicted||v.eta_ais;if(!e)return'';const old=dt(e)<Date.now()-864e5;return (v.eta_predicted?'predicted ':'ship ETA ')+fdt(e)+(old?' <span class="tag warn">out of date</span>':'')})()}</span></td>
+    <td>${destTxt(v)}<span class="sub">${(()=>{const e=v.eta_predicted||v.eta_ais;if(!e)return'';const old=dt(e)<Date.now()-864e5;return (v.eta_predicted?'predicted ':'ship ETA ')+fdt(e)+(old?' <span class="tag warn">out of date</span>':'')})()}</span></td>
     <td>${v.distance_remaining!=null?num(v.distance_remaining)+' nm':''}</td><td>${esc(v.last_port||'')}<span class="sub">${v.last_departed?'left '+fdt(v.last_departed):''}</span></td>
     <td>${esc(v.flag||'')}<span class="sub">${v.teu?num(v.teu)+' TEU':''}</span></td></tr>`;
   const head='<thead><tr><th>Ship</th><th>Shipments</th><th>Last position</th><th>Where</th><th>Speed, status</th><th>Heading for</th><th>To go</th><th>Last port</th><th>Flag, size</th></tr></thead>';
   setView(`<div class="bar" style="justify-content:space-between"><h2 class="pg" style="margin:0">Vessels</h2><div style="display:flex;align-items:center;gap:12px"><span class="muted" id="vesUpd" title="${vesLast?esc(fdt(vesLast)):''}">${vesLast?'Last updated '+ago(vesLast)+' &middot; '+fdt(vesLast):'Not refreshed yet'}</span><button class="btn pri" id="vesRefresh" title="Fetch the latest position of every ship now. Uses one Zylalabs credit per ship.">Refresh vessels</button></div></div><p class="pgsub">Every ship carrying one of your shipments, from its own AIS signal. Click a shipment to see the full ship page.</p>
-    ${missingCard(ms.ships,ms.auto)}${ddCard(r.api)}${quotaCard(r.api)}
+    ${missingCard(ms.ships,ms.auto)}${unreadCard(r.unread_destinations||[])}${ddCard(r.api)}${quotaCard(r.api)}
     <div class="card"><h3>Track a vessel without a booking</h3><div class="pad"><p class="muted" style="margin:0 0 10px">For bulk or break-bulk cargo with no container booking. Only the ship's position is tracked; nothing is asked from the container vendor.</p>
       <div class="bar" style="margin:0"><input id="voName" placeholder="Ship name, e.g. COSMIC OAK" style="min-width:200px"><input id="voImo" placeholder="IMO (7 digits)" style="width:140px"><input id="voMmsi" placeholder="MMSI (9 digits)" style="width:150px"><input id="voPol" placeholder="Loading port (optional)" style="width:170px"><input id="voPod" placeholder="Destination (optional)" style="width:170px"><button class="btn pri" id="voAdd">Add vessel</button></div></div></div>${etaCompareCard(cmp)}
     <div class="card"><h3>Ships carrying ongoing shipments (${act.length})</h3><div class="wrap"><table>${head}<tbody>${act.map(row).join('')||'<tr><td colspan="9" class="empty">No ships yet. Add a shipment and sync.</td></tr>'}</tbody></table></div></div>
     ${oth.length?`<div class="card"><h3>Other ships seen before (${oth.length})</h3><div class="wrap"><table>${head}<tbody>${oth.map(row).join('')}</tbody></table></div></div>`:''}
     <div class="bar"><a class="btn" href="/api/export/vessel_positions.csv">Export all stored positions CSV</a></div>`);
+  bindUnread(r.unread_destinations||[]);
   $('#voAdd').onclick=async()=>{const bt=$('#voAdd');bt.disabled=true;
     try{const x=await post('/api/vessels/track',{name:$('#voName').value,imo:$('#voImo').value,mmsi:$('#voMmsi').value,pol:$('#voPol').value,pod:$('#voPod').value});
       toast(x.name+' added. Its position comes with the next vessel refresh.','good');route(true)}catch(e){toast(e.message,'bad');bt.disabled=false}};
@@ -162,6 +163,21 @@ page(/^#\/vessels$/,'vessels',async quiet=>{
 });
 
 /* ships on open shipments that have no IMO/MMSI yet: they cannot be tracked until someone adds the numbers */
+const lettersOnly=s=>String(s||'').toUpperCase().split('').filter(ch=>ch>='A'&&ch<='Z').join('');
+/* destinations the reader could not turn into a port: teach it once, every ship that writes the same text is then read */
+function unreadCard(list){
+  if(!list.length)return '';
+  return `<div class="card" style="border-color:var(--warn)"><h3>Destinations not recognised (${list.length})</h3>
+    <p class="muted" style="margin:0 14px 8px;font-size:12.5px">The crew typed something the dashboard cannot read as a port. Type the 5-letter port code it means (for example GHTEM for Tema, INCCU for Kolkata) and press Save. From then on, every ship that types the same text is read correctly.</p>
+    <div class="wrap"><table><thead><tr><th>Ship</th><th>Crew typed</th><th>Port code it means</th><th></th></tr></thead><tbody>${list.map((u,i)=>`<tr><td><b>${esc(u.name)}</b></td><td class="mono">${esc(u.destination)}</td>
+      <td><input id="da${i}" maxlength="6" placeholder="e.g. GHTEM" style="width:110px;text-transform:uppercase" value="${esc(u.dest_locode||'')}"></td>
+      <td><button class="btn sm" data-da="${i}">Save</button></td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function bindUnread(list){
+  $$('[data-da]').forEach(b=>b.onclick=async()=>{const u=list[+b.dataset.da];b.disabled=true;
+    try{const r=await post('/api/destinations/alias',{raw:u.destination,code:$('#da'+b.dataset.da).value});toast('Saved: "'+u.destination+'" = '+(r.name||r.code));route(true)}
+    catch(e){toast(e.message,'bad');b.disabled=false}});
+}
 function missingCard(ships,auto){
   if(!ships.length)return `<div class="card"><div class="pad" style="display:flex;gap:10px;align-items:center"><span class="tag ok">All set</span><span class="muted">Every ship on an ongoing shipment has its IMO and MMSI, so each can be tracked.</span></div></div>`;
   return `<div class="card" style="border-color:var(--warn)"><h3>Ships that cannot be tracked yet (${ships.length})<span class="r muted" style="font-size:12.5px">add their numbers once and they are tracked from then on${auto?` <button class="btn sm" id="autoLookup">Try automatic lookup</button>`:''}</span></h3>

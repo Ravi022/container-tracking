@@ -1226,3 +1226,17 @@ class TimeToCargoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DestinationReaderTest(unittest.TestCase):
+    def test_crew_styles(self):
+        from tracker import db as _db, destinations as d
+        import tempfile, os as _os
+        c = _db.connect(_os.path.join(tempfile.mkdtemp(), "t.db"))
+        cases = {"LKCMBOD=>GHTMAMP2": "GHTEM", "Hamburg Germany": "DEHAM", "JP MUR OFF": "JPMUR", "Khor fakkan anch United Arab Emirates": "AEKLF",
+                 "SGSIN>INNSA": "INNSA", "IN CCU": "INCCU", "Thames United Kingdom": "GBLGP", "FOR ORDERS": None}
+        for text, code in cases.items():
+            self.assertEqual(d.read(c, text)["code"], code, text)
+        self.assertEqual(d.read(c, "LKCMBOD=>GHTMAMP2")["name"], "Tema, Ghana")
+        c.execute("INSERT INTO dest_aliases(raw, locode) VALUES (?,?)", (d.norm("for orders"), "SGSIN"))
+        self.assertEqual(d.read(c, "For  orders")["code"], "SGSIN")      # taught once, read the same way after

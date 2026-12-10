@@ -180,6 +180,11 @@ CREATE TABLE IF NOT EXISTS webhook_log(
   note TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_events_booking ON events(booking_id, ts);
+CREATE TABLE IF NOT EXISTS dest_aliases(
+  raw TEXT PRIMARY KEY,           -- a destination text exactly as crews typed it (upper case, single spaces)
+  locode TEXT NOT NULL,           -- the port it means, taught once on the Vessels page
+  added_at TEXT
+);
 """
 
 # Columns added after the first release. connect() adds any that an older database file lacks.
@@ -202,7 +207,7 @@ MIGRATIONS = {
                 ("manager", "TEXT"), ("class_society", "TEXT"), ("max_draught", "REAL"), ("gt", "INTEGER"),
                 ("nt", "INTEGER"), ("dwt", "INTEGER"), ("teu", "INTEGER"),
                 ("last_port", "TEXT"), ("last_port_locode", "TEXT"), ("last_port_country", "TEXT"),
-                ("last_departed", "TEXT"), ("master_at", "TEXT"), ("checked_at", "TEXT"), ("pos_provider", "TEXT")],
+                ("last_departed", "TEXT"), ("master_at", "TEXT"), ("checked_at", "TEXT"), ("pos_provider", "TEXT"), ("dest_name", "TEXT")],
     "events": [("raw_name", "TEXT"), ("data_source", "TEXT"), ("tz", "TEXT"), ("ts_utc", "TEXT"), ("vessel", "TEXT"), ("voyage", "TEXT"), ("locode", "TEXT"), ("lat", "REAL"), ("lon", "REAL")],
 }
 
